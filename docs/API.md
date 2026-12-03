@@ -1,0 +1,79 @@
+# API REST AjudaPet
+
+Base local `http://localhost:4000`. Envie `Content-Type: application/json` em corpos JSON e `Authorization: Bearer <token>` nas rotas autenticadas. Valores monetários são strings com duas casas, como `"75.00"`. Instantes enviados à API exigem offset explícito. Respostas usam UTC. Datas de filtro representam o dia civil de São Paulo.
+
+Respostas 200 e 201 usam `{"dados": ...}`. Exclusões retornam 204. Erros incluem código estável, mensagem e identificador da requisição, também disponível em `X-Request-Id`.
+
+```json
+{
+  "erro": {
+    "codigo": "CONFLITO",
+    "mensagem": "O intervalo se sobrepõe a um bloco da agenda.",
+    "requestId": "31a10929-78c9-4d12-a2ba-d224e17fc109",
+    "detalhes": {
+      "id": 4,
+      "inicio": "2026-12-03T11:00:00.000Z",
+      "fim": "2026-12-03T12:20:00.000Z"
+    }
+  }
+}
+```
+
+Validação retorna 422, JSON malformado retorna 400, sessão inválida retorna 401, recurso inexistente retorna 404, conflitos de negócio retornam 409 e limite de tentativas de login retorna 429. Falhas inesperadas retornam 500 com identificador para correlação nos logs.
+
+Envie `Idempotency-Key` (UUID recomendado, 16 a 80 caracteres alfanuméricos, hífen ou sublinhado) nas rotas marcadas como **chave**. Reenvie a mesma chave e o mesmo corpo ao repetir uma operação sem resposta. A mesma chave e outro corpo ou rota causam 409. O mobile retém a chave no SecureStore enquanto não obtém a confirmação. A confirmação de cobrança é idempotente pelo ID do snapshot. A confirmação de recebimento pode ser repetida enquanto o atendimento estiver recebido.
+
+| Método e rota | Corpo e resultado |
+| --- | --- |
+| GET `/health` | Testa a conexão com MySQL, sem autenticação. |
+| POST `/auth/login` | `login`, `senha`; retorna `token` e `login`. |
+| GET `/auth/me` | Sessão autenticada; retorna `login`. |
+| GET `/clientes?busca=nome` | Lista com quantidade de animais, saldo e saldo não cobrado. |
+| POST `/clientes` **chave** | `nome`, `telefone`, `endereco`, `observacoes?`; retorna o cadastro. |
+| GET / PATCH `/clientes/:id` | Perfil com animais e resumo, ou edição parcial dos campos de cadastro. |
+| GET / POST `/clientes/:id/animais` | Lista ou cadastra com `nome`, `porte`, `raca?`, `observacoes?`. POST exige **chave**. |
+| GET / PATCH `/animais/:id` | Detalhes ou edição parcial dos campos de cadastro. |
+| GET `/animais/:id/historico`, `/clientes/:id/historico` | `inicio?`, `fim?` como AAAA-MM-DD, ambos inclusivos; retorna `mes`, `ano`, `total`, `porAno`, `porMes`, `visitas`. |
+| GET / POST `/servicos` | Lista ou cria com `nome` e `ativo?`. |
+| PATCH `/servicos/:id` | Edita nome ou ativa/desativa. |
+| GET `/agenda?data=AAAA-MM-DD` | Lista blocos que intersectam o dia com os atendimentos. |
+| POST `/agenda/blocos` | `inicio`, `fim`. |
+| PATCH / DELETE `/agenda/blocos/:id` | Altera `inicio` e `fim` ou move com `novoInicio` mantendo duração. DELETE exige bloco vazio. |
+| POST `/atendimentos` **chave** | Cria atendimento, com destino existente ou intervalo novo. |
+| PATCH / DELETE `/atendimentos/:id` | Atualiza campos editáveis ou move para destino existente/novo. DELETE exige atendimento aguardando. |
+| GET `/operacional?data=AAAA-MM-DD` | Animais do dia e, na data atual, recebidos pendentes de dias anteriores. |
+| PATCH `/atendimentos/:id/status` | `{"status":"RECEBIDO"}`. |
+| POST `/atendimentos/:id/finalizar` **chave** | `valorFinal`, `pagamentoRecebido?`; retorna atendimento, dívida, pagamento, saldo anterior e novo saldo. |
+| GET `/clientes/:id/financeiro` | Dívidas, abatimentos efetivos, movimentações, ajustes, cobranças e saldo agregado. |
+| POST `/clientes/:id/pagamentos`, `/clientes/:id/compensacoes` **chave** | `valor` e `observacoes?`; retorna a movimentação com abatimentos FIFO. |
+| PATCH `/dividas/:id` **chave** | `valor`, `motivo`; sincroniza a dívida e o valor final do atendimento. |
+| PATCH `/movimentacoes/:id` **chave** | `valor`, `motivo`; estorna a original e retorna a substituta se o valor for positivo. |
+| GET `/clientes/:id/cobranca` | Prévia sem gravação. |
+| POST `/clientes/:id/cobranca/preparar` | Sem corpo; cria snapshot com ID, número, mensagem, itens e valor. |
+| POST `/clientes/:id/cobrancas` | `{"cobrancaId":12}`; confirma o envio informado pelo administrador. |
+| GET `/clientes/:id/cobrancas` | Lista somente cobranças confirmadas. |
+
+Os filtros diários sem `data` usam o dia atual. Os endpoints de cadastro aceitam atualizações parciais por PATCH. A criação exige os campos obrigatórios. Campo opcional aparece com `?` na tabela.
+
+Exemplo de criação com bloco existente:
+
+```json
+{
+  "animalId": 12,
+  "blocoHorarioId": 4,
+  "servicoIds": [1, 3],
+  "valorPrevisto": "75.00",
+  "modalidadeRetirada": "PETSHOP",
+  "modalidadeDevolucao": "PROPRIETARIO",
+  "observacoes": "Animal recebido com outro pet",
+  "statusInicial": "RECEBIDO"
+}
+```
+
+Para um bloco novo, substitua `blocoHorarioId` por `"intervalo":{"inicio":"2026-12-03T08:00:00-03:00","fim":"2026-12-03T09:20:00-03:00"}`. Os serviços escolhidos devem estar ativos na criação. `clienteId` é opcional e, se enviado, deve corresponder ao proprietário do animal. `statusInicial` aceita `AGUARDANDO` (padrão) ou `RECEBIDO`. Na edição, podem ser enviados valor previsto, observações, modalidades, serviços e um destino. O endpoint de edição não modifica o animal nem os campos operacionais.
+
+Exemplo de confirmação de entrega:
+
+```json
+{"valorFinal":"80.00","pagamentoRecebido":"30.00"}
+```

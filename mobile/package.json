@@ -5,7 +5,10 @@
   "main": "index.js",
   "scripts": {
     "start": "expo start",
-    "test": "node --test tests/*.test.cjs"
+    "test": "npm run test:utils && npm run test:components",
+    "test:utils": "node --test tests/*.test.cjs",
+    "test:components": "jest --runInBand",
+    "test:coverage": "jest --runInBand --coverage"
   },
   "dependencies": {
     "expo": "~54.0.0",
@@ -15,5 +18,11 @@
     "react": "19.1.0",
     "react-native": "0.81.5",
     "react-native-safe-area-context": "~5.6.0"
+  },
+  "devDependencies": {
+    "@testing-library/react-native": "^13.3.3",
+    "jest": "^29.7.0",
+    "jest-expo": "~54.0.0",
+    "react-test-renderer": "^19.1.0"
   }
 }

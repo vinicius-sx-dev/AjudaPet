@@ -352,3 +352,93 @@ test('APP-01 parcialmente e APP-02 API real após reinício e respostas HTTP con
   assert.equal(falha.erro.codigo, 'ENTRADA_INVALIDA');
   assert.equal((await get('/health')).status, 'ok');
 });
+
+test('API valida payloads malformados, limites, chave obrigatória e campos protegidos', async () => {
+  for (const [corpo, status, codigo] of [
+    ['{"nome":', 400, 'JSON_INVALIDO'],
+    [JSON.stringify({ nome: 'x'.repeat(40000) }), 413, 'CORPO_GRANDE']
+  ]) {
+    const resposta = await fetch(base + '/clientes', { method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: corpo });
+    assert.equal(resposta.status, status);
+    assert.equal((await resposta.json()).erro.codigo, codigo);
+  }
+  const dados = { nome: 'Teste', telefone: '5541900000000', endereco: 'Endereço fictício' };
+  await chamada('POST', '/clientes', dados, { status: 422 });
+  await chamada('POST', '/clientes', { ...dados, saldo: '100.00' }, { status: 422, chave: randomUUID() });
+  for (const id of ['0', '-1', '1.1', '2147483648']) {
+    await chamada('GET', '/clientes/' + id, undefined, { status: 422 });
+  }
+  await chamada('GET', '/rota-inexistente', undefined, { status: 404 });
+  await chamada('GET', '/clientes/2147483647', undefined, { status: 404 });
+  await chamada('GET', '/agenda?data=2026-02-30', undefined, { status: 422 });
+  await chamada('GET', '/operacional?data=2026-12-03&data=2026-12-04', undefined, { status: 422 });
+});
+
+test('API protege todas as áreas contra ausência de autenticação', async () => {
+  for (const [metodo, rota, corpo] of [
+    ['GET', '/agenda'], ['GET', '/operacional'], ['GET', '/clientes'], ['GET', '/servicos'],
+    ['GET', '/animais/1/historico'], ['GET', '/clientes/1/financeiro'],
+    ['POST', '/clientes/1/pagamentos', { valor: '10.00' }],
+    ['POST', '/atendimentos/1/finalizar', { valorFinal: '10.00' }],
+    ['PATCH', '/dividas/1', { valor: '0.00', motivo: 'Teste' }],
+    ['POST', '/clientes/1/cobrancas', { cobrancaId: 1 }],
+    ['DELETE', '/agenda/blocos/1']
+  ]) {
+    await chamada(metodo, rota, corpo, { auth: null, status: 401 });
+  }
+  const assinar = (dados, opcoes = {}) => jwt.sign(dados, process.env.JWT_SECRET, opcoes);
+  for (const auth of [
+    assinar({ sub: '2' }, { expiresIn: '1h', issuer: 'ajudapet' }),
+    assinar({ sub: '1' }, { issuer: 'ajudapet' }),
+    assinar({ sub: '1' }, { expiresIn: '1h', issuer: 'outro' }),
+    jwt.sign({ sub: '1' }, 'segredo-diferente', { expiresIn: '1h', issuer: 'ajudapet' })
+  ]) await chamada('GET', '/auth/me', undefined, { auth, status: 401 });
+});
+
+test('API confirma snapshot somente do respectivo cliente e mantém isolamento financeiro', async () => {
+  const primeiro = await criarCliente('Isolamento um');
+  const segundo = await criarCliente('Isolamento dois');
+  const pet = await animal(primeiro, 'Aurora');
+  const item = await agendar(pet, await criarBloco('2030-02-01', '08:00', '09:00'), { statusInicial: 'RECEBIDO' });
+  await entregar(item, '100.00');
+  const snapshot = await post(clienteRota(primeiro.id) + '/cobranca/preparar');
+  await post(clienteRota(segundo.id) + '/cobrancas', { cobrancaId: snapshot.id }, 404);
+  await post(clienteRota(segundo.id) + '/pagamentos', { valor: '10.00' }, 409);
+  assert.equal((await saldo(primeiro.id)).saldo, '100.00');
+  assert.equal((await get(clienteRota(primeiro.id) + '/cobrancas')).length, 0);
+});
+
+test('API suporta rajadas de leituras e pagamentos concorrentes preservando invariantes', async () => {
+  const cliente = await criarCliente('Concorrência ampliada');
+  const pet = await animal(cliente, 'Sol');
+  const item = await agendar(pet, await criarBloco('2030-02-02', '08:00', '09:00'), { statusInicial: 'RECEBIDO' });
+  await entregar(item, '100.00');
+  const rota = clienteRota(cliente.id);
+  const resultados = await Promise.all(Array.from({ length: 12 }, () =>
+    chamada('POST', rota + '/pagamentos', { valor: '10.00' }, { status: null, chave: randomUUID() })));
+  assert.equal(resultados.filter(item => item.status === 201).length, 10);
+  assert.equal(resultados.filter(item => item.status === 409).length, 2);
+  const leituras = await Promise.all(Array.from({ length: 30 }, () => get(rota + '/financeiro')));
+  assert.ok(leituras.every(item => item.saldo === '0.00' && item.movimentacoes.length === 10));
+  const extrato = leituras[0];
+  const { Prisma } = await import('@prisma/client');
+  for (const movimento of extrato.movimentacoes) {
+    const total = movimento.abatimentos.reduce((soma, item) => soma.plus(item.valor), new Prisma.Decimal(0));
+    assert.equal(total.toFixed(2), movimento.valor);
+  }
+  assert.ok(extrato.dividas.every(item => new Prisma.Decimal(item.saldo).gte(0)));
+});
+
+test('API limita tentativas inválidas de login e inclui identificador e cabeçalhos', async () => {
+  let limite;
+  for (let tentativa = 0; tentativa < 25; tentativa++) {
+    const resposta = await chamada('POST', '/auth/login', { login: 'inexistente', senha: 'fixture-incorreta' }, { status: null });
+    assert.ok([401, 429].includes(resposta.status));
+    if (resposta.status === 429) { limite = resposta; break; }
+  }
+  assert.equal(limite?.erro.codigo, 'LIMITE_LOGIN');
+  const resposta = await fetch(base + '/servicos', { headers: { Authorization: 'Bearer ' + token } });
+  assert.equal(resposta.headers.get('Cache-Control'), 'no-store');
+  assert.equal(resposta.headers.get('X-Powered-By'), null);
+});

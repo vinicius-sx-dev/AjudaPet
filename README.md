@@ -108,9 +108,11 @@ Para conexões via porta publicada do Docker, crie o usuário de teste como `'aj
 ```powershell
 # Em backend
 npm test
+npm run test:coverage
 npm run test:integration
 # Em mobile
 npm test
+npm run test:coverage
 npx expo install --check
 npx expo export --platform all
 ```

@@ -442,3 +442,126 @@ test('API limita tentativas inválidas de login e inclui identificador e cabeça
   assert.equal(resposta.headers.get('Cache-Control'), 'no-store');
   assert.equal(resposta.headers.get('X-Powered-By'), null);
 });
+
+const rotaTroca = '/agenda/blocos/troca';
+const posicaoBloco = ({ id, inicio, fim, atendimentos = [] }) => ({
+  id, inicio, fim, atendimentos: atendimentos.map(({ id, statusOperacional }) => ({ id, statusOperacional }))
+});
+const trocar = (dia, a, b, adjacentes, status = 200) =>
+  chamada('POST', rotaTroca, { dia, adjacentes, blocos: [posicaoBloco(a), posicaoBloco(b)] }, { status });
+const agendaDoDia = dia => get('/agenda?data=' + dia);
+
+test('UX AG-01: troca adjacentes de mesma duração e mantém conteúdo e ordem ao consultar', async () => {
+  const dia = '2031-01-01';
+  const a = await criarBloco(dia, '08:00', '09:00');
+  const b = await criarBloco(dia, '09:00', '10:00');
+  const cliente = await criarCliente('Cliente Troca');
+  const pet = await animal(cliente, 'Sol');
+  await agendar(pet, a, { observacoes: 'Preservar dados' });
+  const antes = await agendaDoDia(dia);
+  const { dados } = await trocar(dia, antes[1], antes[0], true);
+  const depois = await agendaDoDia(dia);
+  assert.deepEqual(dados.map(bloco => bloco.id), [b.id, a.id]);
+  assert.deepEqual(depois.map(({ id, inicio, fim }) => [id, inicio, fim]),
+    [[b.id, a.inicio, a.fim], [a.id, b.inicio, b.fim]]);
+  assert.deepEqual(depois[1].atendimentos, antes[0].atendimentos);
+});
+
+test('UX AG-02: mantém durações diferentes, folga e limites da janela', async () => {
+  const dia = '2031-01-02';
+  const a = await criarBloco(dia, '08:00', '09:00');
+  const b = await criarBloco(dia, '09:20', '10:50');
+  const { dados } = await trocar(dia, a, b, true);
+  assert.deepEqual(dados.map(({ id, inicio, fim }) => [id, inicio, fim]), [
+    [b.id, a.inicio, new Date(tempo(dia, '09:30')).toISOString()],
+    [a.id, new Date(tempo(dia, '09:50')).toISOString(), b.fim]
+  ]);
+});
+
+test('UX AG-03: troca não adjacentes e mantém o bloco intermediário', async () => {
+  const dia = '2031-01-03';
+  const a = await criarBloco(dia, '08:00', '09:00');
+  const meio = await criarBloco(dia, '09:00', '10:00');
+  const b = await criarBloco(dia, '10:00', '11:00');
+  await trocar(dia, a, b, false);
+  const depois = await agendaDoDia(dia);
+  assert.deepEqual(depois.map(bloco => bloco.id), [b.id, meio.id, a.id]);
+  assert.deepEqual(posicaoBloco(depois[1]), posicaoBloco(meio));
+});
+
+test('UX AG-04: rejeita conflito de terceiro bloco e mantém os horários', async () => {
+  const dia = '2031-01-04';
+  const a = await criarBloco(dia, '08:00', '09:30');
+  await criarBloco(dia, '09:30', '10:00');
+  const b = await criarBloco(dia, '10:00', '10:30');
+  await criarBloco(dia, '10:30', '11:30');
+  const antes = await agendaDoDia(dia);
+  const { erro } = await trocar(dia, a, b, false, 409);
+  assert.equal(erro.codigo, 'TROCA_SEM_ESPACO');
+  assert.deepEqual(await agendaDoDia(dia), antes);
+});
+
+test('UX AG-08: protege atendimento entregue e exige o status visto no app', async () => {
+  const dia = '2031-01-05';
+  const a = await criarBloco(dia, '08:00', '09:00');
+  const b = await criarBloco(dia, '09:00', '10:00');
+  const cliente = await criarCliente('Cliente Protegido');
+  const pet = await animal(cliente, 'Nina');
+  const atendimento = await agendar(pet, a);
+  const antes = await agendaDoDia(dia);
+  await receber(atendimento);
+  const recebidos = await agendaDoDia(dia);
+  assert.equal((await trocar(dia, antes[0], b, true, 409)).erro.codigo, 'AGENDA_ATUALIZADA');
+  assert.deepEqual(await agendaDoDia(dia), recebidos);
+  await entregar(atendimento, '75.00');
+  const entregues = await agendaDoDia(dia);
+  assert.equal((await trocar(dia, antes[0], b, true, 409)).erro.codigo, 'BLOCO_PROTEGIDO');
+  assert.deepEqual(await agendaDoDia(dia), entregues);
+});
+
+test('UX AG-09: duas trocas simultâneas com a mesma prévia só aplicam uma vez', async () => {
+  const dia = '2031-01-06';
+  const a = await criarBloco(dia, '08:00', '09:00');
+  const b = await criarBloco(dia, '09:00', '10:00');
+  const resultados = await Promise.all([trocar(dia, a, b, true, null), trocar(dia, a, b, true, null)]);
+  assert.deepEqual(resultados.map(retorno => retorno.status).sort(), [200, 409]);
+  assert.equal(resultados.find(retorno => retorno.erro).erro.codigo, 'AGENDA_ATUALIZADA');
+  assert.deepEqual((await agendaDoDia(dia)).map(bloco => bloco.id), [b.id, a.id]);
+});
+
+test('UX AG-09: mudança de adjacência invalida a prévia', async () => {
+  const dia = '2031-01-07';
+  const a = await criarBloco(dia, '08:00', '09:00');
+  const b = await criarBloco(dia, '10:00', '11:00');
+  await criarBloco(dia, '09:00', '10:00');
+  const antes = await agendaDoDia(dia);
+  assert.equal((await trocar(dia, a, b, true, 409)).erro.codigo, 'AGENDA_ATUALIZADA');
+  assert.deepEqual(await agendaDoDia(dia), antes);
+});
+
+test('UX AG-10: falha na segunda atualização reverte a primeira no MySQL', async t => {
+  const dia = '2031-01-08';
+  const a = await criarBloco(dia, '08:00', '09:00');
+  const b = await criarBloco(dia, '09:00', '10:00');
+  const antes = await agendaDoDia(dia);
+  const transacao = db.$transaction;
+  t.after(() => { db.$transaction = transacao; });
+  let primeiraAtualizacao;
+  db.$transaction = (executar, opcoes) => transacao.call(db, async tx => {
+    const consultas = Object.create(tx.blocoHorario);
+    Object.defineProperty(consultas, 'update', {
+      value: async consulta => {
+        if (consulta.where.id === a.id) throw new Error('Falha injetada na segunda atualização');
+        primeiraAtualizacao = await tx.blocoHorario.update(consulta);
+        return primeiraAtualizacao;
+      }
+    });
+    const transacional = Object.create(tx);
+    Object.defineProperty(transacional, 'blocoHorario', { value: consultas });
+    return executar(transacional);
+  }, opcoes);
+  assert.equal((await trocar(dia, a, b, true, 500)).erro.codigo, 'ERRO_INTERNO');
+  assert.equal(primeiraAtualizacao?.id, b.id);
+  assert.equal(primeiraAtualizacao?.inicio.toISOString(), a.inicio);
+  assert.deepEqual(await agendaDoDia(dia), antes);
+});

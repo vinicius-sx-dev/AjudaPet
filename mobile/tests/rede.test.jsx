@@ -29,24 +29,24 @@ test('requisição envia corpo e chave e retorna dados', async () => {
   expect(fetch.mock.calls[0][1].body).toBe('{"valor":"10.00"}');
   expect(fetch.mock.calls[0][1].headers['Idempotency-Key']).toBe('fixture');
 });
-test('204 dispensa leitura de JSON e falta de URL gera diagnóstico', async () => {
+test('204 dispensa leitura de JSON e falta de URL orienta sem expor configuração', async () => {
   const retorno = resposta(204);
   jest.spyOn(global, 'fetch').mockResolvedValue(retorno);
   expect(await requisicao('http://fixture', '/blocos/1', { metodo: 'DELETE' })).toBeUndefined();
   expect(retorno.json).not.toHaveBeenCalled();
-  await expect(requisicao(undefined, '/servicos')).rejects.toThrow('EXPO_PUBLIC_API_URL');
+  await expect(requisicao(undefined, '/servicos')).rejects.toThrow('O sistema está indisponível neste aparelho');
 });
 test('401 expira sessão e 409 propaga mensagem e request ID', async () => {
   const expirar = jest.fn();
   const fetch = jest.spyOn(global, 'fetch').mockResolvedValueOnce(resposta(401, { erro: { mensagem: 'Sessão expirada' } }))
     .mockResolvedValueOnce(resposta(409, { erro: { mensagem: 'Conflito', requestId: 'fixture' } }));
-  await expect(requisicao('http://fixture', '/a', { token: 'fixture', expirar })).rejects.toThrow('Sessão expirada');
+  await expect(requisicao('http://fixture', '/a', { token: 'fixture', expirar })).rejects.toThrow('Sua sessão expirou');
   expect(expirar).toHaveBeenCalledTimes(1);
-  await expect(requisicao('http://fixture', '/b')).rejects.toMatchObject({ status: 409, requestId: 'fixture', message: 'Conflito' });
+  await expect(requisicao('http://fixture', '/b')).rejects.toMatchObject({ status: 409, requestId: 'fixture', message: 'Os dados atuais impedem esta alteração. Atualize a tela e confira os registros.' });
 });
 test('erro sem JSON mantém mensagem útil', async () => {
   jest.spyOn(global, 'fetch').mockResolvedValue({ status: 502, ok: false, json: async () => { throw new Error(); } });
-  await expect(requisicao('http://fixture', '/a')).rejects.toThrow('O servidor não conseguiu processar');
+  await expect(requisicao('http://fixture', '/a')).rejects.toThrow('Não foi possível concluir esta ação');
 });
 test('timeout aborta requisição e libera temporizador', async () => {
   jest.useFakeTimers();
@@ -56,7 +56,7 @@ test('timeout aborta requisição e libera temporizador', async () => {
     signal.addEventListener('abort', () => reject(new Error('Abortado')));
   }));
   const promise = requisicao('http://fixture', '/a');
-  const rejeicao = expect(promise).rejects.toThrow('Não foi possível conectar');
+  const rejeicao = expect(promise).rejects.toThrow('O sistema demorou para responder');
   await jest.advanceTimersByTimeAsync(20000);
   await rejeicao;
   expect(sinal.aborted).toBe(true);

@@ -1,3 +1,4 @@
+import { ErroVisivel } from '../src/erros.cjs';
 import React from 'react';
 import { Text } from 'react-native';
 import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react-native';
@@ -42,7 +43,7 @@ test('Estado mostra carregamento, erro com retry e vazio', () => {
 test('useDados ignora resposta de rota antiga e permite nova tentativa', async () => {
   let resolver;
   const requisitar = jest.fn().mockImplementationOnce(() => new Promise(resolve => { resolver = resolve; }))
-    .mockRejectedValueOnce(new Error('Sem rede')).mockResolvedValueOnce(['novo']);
+    .mockRejectedValueOnce(new ErroVisivel('Sem rede')).mockResolvedValueOnce(['novo']);
   const { result, rerender } = renderHook(({ rota }) => useDados(requisitar, rota, 0), { initialProps: { rota: '/a' } });
   rerender({ rota: '/b' });
   await waitFor(() => expect(result.current.erro).toBe('Sem rede'));
@@ -60,7 +61,7 @@ test('useEnvio impede dupla submissão e restaura botão após erro', async () =
   expect(acao).toHaveBeenCalledTimes(1);
   await act(async () => { rejeitar(new Error('Falha')); await primeira; });
   expect(result.current.ocupado).toBe(false);
-  expect(result.current.erro).toBe('Falha');
+  expect(result.current.erro).toMatch(/^Não foi possível concluir/);
 });
 test('chave de idempotência sobrevive à falha e à remontagem do hook', async () => {
   const requisitar = jest.fn().mockRejectedValueOnce(new Error('Timeout')).mockResolvedValue({ id: 1 });
@@ -86,7 +87,7 @@ test('cadastro envia campos editáveis e normaliza raça vazia', async () => {
 });
 test('formulário financeiro não conclui quando API rejeita', async () => {
   const app = criarApp();
-  app.requisitar.mockRejectedValue(new Error('Valor supera o saldo'));
+  app.requisitar.mockRejectedValue(new ErroVisivel('Valor supera o saldo'));
   const tela = render(<FormFinanceiro app={app} rota="/clientes/1/pagamentos" metodo="POST" titulo="Pagar" />);
   fireEvent.changeText(tela.getByLabelText('Valor (R$)'), '30,00');
   fireEvent.press(tela.getByText('Pagar'));

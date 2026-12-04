@@ -1,3 +1,4 @@
+import { ErroVisivel } from '../src/erros.cjs';
 import React from 'react';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import App from '../App';
@@ -21,7 +22,7 @@ beforeEach(() => {
   api.mockResolvedValue([]);
 });
 test('login mostra erro e permite nova tentativa, armazenando token somente após sucesso', async () => {
-  api.mockRejectedValueOnce(new Error('Credenciais incorretas')).mockResolvedValueOnce({ token: 'fixture' }).mockResolvedValue([]);
+  api.mockRejectedValueOnce(new ErroVisivel('Credenciais incorretas')).mockResolvedValueOnce({ token: 'fixture' }).mockResolvedValue([]);
   const tela = render(<App />);
   await waitFor(() => expect(tela.getByLabelText('Identificador')).toBeTruthy());
   fireEvent.changeText(tela.getByLabelText('Identificador'), 'admin');
@@ -45,7 +46,7 @@ test('restaura sessão e permite sair pelas configurações', async () => {
 });
 test('sessão indisponível volta ao login com diagnóstico de rede', async () => {
   lerSessao.mockResolvedValue('fixture');
-  api.mockRejectedValue(new Error('Sem conexão'));
+  api.mockRejectedValue(new ErroVisivel('Sem conexão'));
   const tela = render(<App />);
   await waitFor(() => expect(tela.getByText('Sem conexão')).toBeTruthy());
   expect(tela.getByText('Entrar')).toBeTruthy();
@@ -92,7 +93,7 @@ test.each([true, false])('abrir WhatsApp com sucesso=%s exige confirmação e tr
   await act(async () => fireEvent.press(tela.getByText('Realizar cobrança')));
   expect(abrir).toHaveBeenCalledWith('https://wa.me/5541900000000?text=' + encodeURIComponent('Olá & #1'));
   if (sucesso) expect(tela.getByText('Sim, confirmei o envio')).toBeTruthy();
-  else expect(tela.getByText('Não foi possível abrir o WhatsApp. Nenhuma cobrança foi confirmada.')).toBeTruthy();
+  else expect(tela.getByText(/^Não foi possível abrir o WhatsApp\. Nenhuma cobrança foi confirmada\./)).toBeTruthy();
   expect(api).not.toHaveBeenCalledWith('/clientes/1/cobrancas', expect.anything());
   abrir.mockRestore();
 });

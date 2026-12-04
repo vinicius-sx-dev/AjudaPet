@@ -1,0 +1,201 @@
+import React, { useState } from 'react';
+import { ScrollView, Text, View } from 'react-native';
+import { Botao, Campo, Estado, Texto, cores, estilo, useDados } from './ui';
+import formatos from './formatos.cjs';
+
+const { reais, centavos, dataHora } = formatos;
+const rotulos = {
+  PAGAMENTO: 'Pagamento', COMPENSACAO: 'Compensação',
+  QUITADO: 'Quitado', PENDENTE: 'Pendente', PARCIALMENTE_QUITADO: 'Parcialmente quitado'
+};
+
+function Saldo({ cliente }) {
+  return <>
+    <Text style={[estilo.horario, { color: centavos(cliente.saldo) > 0n ? cores.ambar : cores.verde }]}>
+      Saldo devedor: {reais(cliente.saldo)}
+    </Text>
+    <Texto suave>{centavos(cliente.saldoNaoCobrado) > 0n
+      ? reais(cliente.saldoNaoCobrado) + ' ainda não cobrado'
+      : centavos(cliente.saldo) > 0n ? 'Saldo em aberto já cobrado' : 'Sem dívida em aberto'}</Texto>
+  </>;
+}
+
+function Cobrar({ app, cliente }) {
+  return <Botao titulo="Realizar cobrança" tipo="whatsapp"
+    disabled={centavos(cliente.saldo) === 0n || app.cobrando || Boolean(app.rascunho)}
+    onPress={() => app.cobrar(cliente.id, cliente.nome)} />;
+}
+
+export function Clientes({ app }) {
+  const [busca, definirBusca] = useState('');
+  const recurso = useDados(app.requisitar, '/clientes?busca=' + encodeURIComponent(busca), app.versao);
+  return <ScrollView contentContainerStyle={estilo.pagina} keyboardShouldPersistTaps="handled">
+    <Campo rotulo="Buscar por cliente ou animal" value={busca} onChangeText={definirBusca} />
+    <Botao titulo="Novo cliente" onPress={() => app.abrir('cadastro', 'Novo cliente', { tipo: 'cliente' })} />
+    <Estado recurso={recurso} vazio={recurso.dados?.length === 0 && 'Nenhum cliente encontrado.'}>
+      {recurso.dados?.map(cliente => <View key={cliente.id} style={estilo.painel}>
+        <Text style={estilo.subtitulo}>{cliente.nome}</Text>
+        <Texto>{cliente._count.animais} {cliente._count.animais === 1 ? 'animal' : 'animais'}</Texto>
+        <Saldo cliente={cliente} />
+        <View style={estilo.linha}>
+          <Botao titulo="Abrir perfil" tipo="leve" onPress={() => app.abrir('perfil', cliente.nome, { id: cliente.id })} />
+          <Cobrar app={app} cliente={cliente} />
+        </View>
+      </View>)}
+    </Estado>
+  </ScrollView>;
+}
+
+function Frequencia({ historico }) {
+  return <>
+    <Texto>{historico.mes} neste mês · {historico.ano} neste ano · {historico.total} no total</Texto>
+    {Object.entries(historico.porAno).sort().reverse().map(([ano, total]) => <Texto suave key={ano}>{ano}: {total} visitas</Texto>)}
+    {Object.entries(historico.porMes).sort().reverse().map(([mes, total]) => {
+      const [ano, numero] = mes.split('-');
+      return <Texto suave key={mes}>{numero}/{ano}: {total} visitas</Texto>;
+    })}
+    {!historico.visitas.length && <Texto suave>Nenhuma visita concluída neste período.</Texto>}
+    {historico.visitas.map(visita => <View key={visita.id} style={estilo.painel}>
+      <Texto>{dataHora(visita.entregueEm)} · {visita.animal.nome} · {reais(visita.valorFinal)}</Texto>
+      <Texto suave>{visita.servicos.map(servico => servico.nomeServicoSnapshot).join(', ')}</Texto>
+    </View>)}
+  </>;
+}
+
+export function Historico({ app, rota }) {
+  const [inicio, definirInicio] = useState('');
+  const [fim, definirFim] = useState('');
+  const [consulta, definirConsulta] = useState('');
+  const recurso = useDados(app.requisitar, rota + consulta, app.versao);
+  return <>
+    <View style={estilo.linha}>
+      <Campo rotulo="De (AAAA-MM-DD)" value={inicio} onChangeText={definirInicio} />
+      <Campo rotulo="Até (AAAA-MM-DD)" value={fim} onChangeText={definirFim} />
+      <Botao titulo="Filtrar visitas" tipo="leve" onPress={() => {
+        const filtros = [];
+        if (inicio.trim()) filtros.push('inicio=' + encodeURIComponent(inicio.trim()));
+        if (fim.trim()) filtros.push('fim=' + encodeURIComponent(fim.trim()));
+        definirConsulta(filtros.length ? '?' + filtros.join('&') : '');
+      }} />
+    </View>
+    <Estado recurso={recurso}>{recurso.dados && <Frequencia historico={recurso.dados} />}</Estado>
+  </>;
+}
+
+function Ajustes({ ajustes }) {
+  return ajustes.map(ajuste => <Texto key={ajuste.id} suave>
+    {dataHora(ajuste.createdAt)} · {reais(ajuste.valorAnterior)} → {reais(ajuste.valorPosterior)} · {ajuste.motivo}
+  </Texto>);
+}
+
+function Financeiro({ app, clienteId }) {
+  const rota = '/clientes/' + clienteId;
+  const recurso = useDados(app.requisitar, rota + '/financeiro', app.versao);
+  const financeiro = recurso.dados;
+  if (!financeiro) return <Estado recurso={recurso} />;
+
+  function abrirFinanceiro(nome, caminho, metodo, props) {
+    app.abrir('financeiro', nome, { rota: caminho, metodo, titulo: nome, ...props });
+  }
+
+  return <>
+    <View style={estilo.linha}>
+      <Botao titulo="Registrar pagamento" disabled={centavos(financeiro.saldo) === 0n}
+        onPress={() => abrirFinanceiro('Registrar pagamento', rota + '/pagamentos', 'POST')} />
+      <Botao titulo="Registrar compensação" tipo="leve" disabled={centavos(financeiro.saldo) === 0n}
+        onPress={() => abrirFinanceiro('Registrar compensação', rota + '/compensacoes', 'POST')} />
+    </View>
+    <Texto suave>Pagamentos e compensações abatem primeiro as dívidas mais antigas.</Texto>
+    <Text style={estilo.subtitulo}>Dívidas</Text>
+    {!financeiro.dividas.length && <Texto suave>Nenhum atendimento finalizado.</Texto>}
+    {financeiro.dividas.map(divida => <View key={divida.id} style={estilo.painel}>
+      <Texto>{divida.atendimento.animal.nome} · {dataHora(divida.atendimento.entregueEm)}</Texto>
+      <Texto suave>{divida.atendimento.servicos.map(servico => servico.nomeServicoSnapshot).join(', ')}</Texto>
+      <Texto>{rotulos[divida.statusPagamento]} · Saldo {reais(divida.saldo)}</Texto>
+      <Texto suave>Valor atual {reais(divida.valorAtual)} · Abatimentos {reais(divida.abatido)}</Texto>
+      {centavos(divida.saldo) > 0n && <Texto suave>{centavos(divida.saldoNaoCobrado) > 0n ? reais(divida.saldoNaoCobrado) + ' ainda não cobrado' : 'Cobrado'}</Texto>}
+      {divida.abatimentos.map(item => <Texto suave key={item.id}>
+        {rotulos[item.movimentacao.tipo]} · {reais(item.valor)} · {dataHora(item.createdAt)}
+      </Texto>)}
+      <Ajustes ajustes={divida.ajustes} />
+      <Botao titulo="Corrigir valor final" tipo="leve" onPress={() =>
+        abrirFinanceiro('Corrigir valor final', '/dividas/' + divida.id, 'PATCH', { inicial: divida.valorAtual, correcao: true })} />
+    </View>)}
+    <Text style={estilo.subtitulo}>Movimentações</Text>
+    {!financeiro.movimentacoes.length && <Texto suave>Nenhuma movimentação registrada.</Texto>}
+    {financeiro.movimentacoes.map(item => <View key={item.id} style={estilo.painel}>
+      <Texto>{rotulos[item.tipo]} · {reais(item.valor)} · {dataHora(item.createdAt)}</Texto>
+      {item.observacoes && <Texto suave>{item.observacoes}</Texto>}
+      {item.referenciaOriginalId && <Texto suave>Substitui a movimentação #{item.referenciaOriginalId}.</Texto>}
+      {item.abatimentos.map(abatimento => <Texto suave key={abatimento.id}>
+        Dívida #{abatimento.dividaId} · {reais(abatimento.valor)}
+      </Texto>)}
+      <Ajustes ajustes={item.ajustes} />
+      {item.estornadaEm
+        ? <Texto suave>Estornada em {dataHora(item.estornadaEm)}</Texto>
+        : <Botao titulo="Corrigir ou estornar" tipo="leve" onPress={() =>
+          abrirFinanceiro('Corrigir ou estornar', '/movimentacoes/' + item.id, 'PATCH', { inicial: item.valor, correcao: true })} />}
+    </View>)}
+    <Text style={estilo.subtitulo}>Cobranças confirmadas</Text>
+    {!financeiro.cobrancas.length && <Texto suave>Nenhuma cobrança confirmada.</Texto>}
+    {financeiro.cobrancas.map(cobranca => <View key={cobranca.id} style={estilo.painel}>
+      <Texto>{dataHora(cobranca.confirmadaEm)} · {reais(cobranca.valorTotal)}</Texto>
+      <Texto suave>{cobranca.mensagem}</Texto>
+    </View>)}
+  </>;
+}
+
+export function Perfil({ app, id }) {
+  const rota = '/clientes/' + id;
+  const recurso = useDados(app.requisitar, rota, app.versao);
+  const cliente = recurso.dados;
+  return <Estado recurso={recurso}>{cliente && <>
+    <View style={estilo.painel}>
+      <Texto>WhatsApp: +{cliente.telefone}</Texto>
+      <Texto>Endereço: {cliente.endereco}</Texto>
+      {cliente.observacoes && <Texto suave>{cliente.observacoes}</Texto>}
+      <Saldo cliente={cliente} />
+      <View style={estilo.linha}>
+        <Botao titulo="Editar cliente" tipo="leve" onPress={() => app.abrir('cadastro', 'Editar cliente', { tipo: 'cliente', inicial: cliente })} />
+        <Cobrar app={app} cliente={cliente} />
+      </View>
+    </View>
+    <Text style={estilo.subtitulo}>Animais</Text>
+    {!cliente.animais.length && <Texto suave>Nenhum animal cadastrado.</Texto>}
+    {cliente.animais.map(animal => <View key={animal.id} style={estilo.painel}>
+      <Texto>{animal.nome} · {animal.porte}</Texto>
+      <Botao titulo="Detalhes e visitas" tipo="leve" onPress={() => app.abrir('animal', animal.nome, { id: animal.id })} />
+    </View>)}
+    <Botao titulo="Cadastrar animal" tipo="leve" onPress={() => app.abrir('cadastro', 'Cadastrar animal', { tipo: 'animal', clienteId: id })} />
+    <Botao titulo="Histórico do cliente" tipo="leve" onPress={() => app.abrir('historico', 'Histórico do cliente', { rota: rota + '/historico' })} />
+    <Financeiro app={app} clienteId={id} />
+  </>}</Estado>;
+}
+
+export function Animal({ app, id }) {
+  const rota = '/animais/' + id;
+  const recurso = useDados(app.requisitar, rota, app.versao);
+  const animal = recurso.dados;
+  return <Estado recurso={recurso}>{animal && <>
+    <Texto>Proprietário: {animal.cliente.nome}</Texto>
+    <Texto>Porte: {animal.porte}</Texto>
+    {animal.raca && <Texto>Raça: {animal.raca}</Texto>}
+    {animal.observacoes && <Texto suave>{animal.observacoes}</Texto>}
+    <Botao titulo="Editar animal" tipo="leve" onPress={() => app.abrir('cadastro', 'Editar animal', { tipo: 'animal', inicial: animal })} />
+    <Text style={estilo.subtitulo}>Visitas concluídas</Text>
+    <Historico app={app} rota={rota + '/historico'} />
+  </>}</Estado>;
+}
+
+export function Servicos({ app }) {
+  const recurso = useDados(app.requisitar, '/servicos', app.versao);
+  return <>
+    <Botao titulo="Novo serviço" onPress={() => app.abrir('servico', 'Novo serviço')} />
+    <Estado recurso={recurso} vazio={recurso.dados?.length === 0 && 'Nenhum serviço cadastrado.'}>
+      {recurso.dados?.map(servico => <View key={servico.id} style={estilo.painel}>
+        <Texto>{servico.nome} · {servico.ativo ? 'Ativo' : 'Desativado'}</Texto>
+        <Botao titulo="Editar serviço" tipo="leve" onPress={() => app.abrir('servico', 'Editar serviço', { servico })} />
+      </View>)}
+    </Estado>
+  </>;
+}

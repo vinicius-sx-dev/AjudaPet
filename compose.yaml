@@ -1,0 +1,19 @@
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${AJUDAPET_MYSQL_ROOT_PASSWORD:?Defina AJUDAPET_MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ajudapet
+      MYSQL_USER: ajudapet
+      MYSQL_PASSWORD: ${AJUDAPET_MYSQL_PASSWORD:?Defina AJUDAPET_MYSQL_PASSWORD}
+    ports:
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+volumes:
+  mysql:

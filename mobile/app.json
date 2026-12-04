@@ -1,0 +1,11 @@
+{
+  "expo": {
+    "name": "AjudaPet",
+    "slug": "ajudapet",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "plugins": ["expo-secure-store"],
+    "android": { "package": "com.ajudapet.app" },
+    "ios": { "bundleIdentifier": "com.ajudapet.app" }
+  }
+}

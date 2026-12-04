@@ -1,0 +1,207 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum StatusOperacional {
+  AGUARDANDO
+  RECEBIDO
+  ENTREGUE
+}
+
+enum ModalidadeTransporte {
+  PETSHOP
+  PROPRIETARIO
+}
+
+enum TipoMovimentacao {
+  PAGAMENTO
+  COMPENSACAO
+}
+
+model Administrador {
+  id        Int      @id
+  login     String   @unique
+  senhaHash String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Cliente {
+  id          Int            @id @default(autoincrement())
+  nome        String
+  telefone    String         @db.VarChar(15)
+  endereco    String         @db.VarChar(500)
+  observacoes String?        @db.Text
+  animais     Animal[]
+  movimentos  Movimentacao[]
+  cobrancas   Cobranca[]
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+}
+
+model Animal {
+  id           Int           @id @default(autoincrement())
+  clienteId    Int
+  cliente      Cliente       @relation(fields: [clienteId], references: [id], onDelete: Restrict)
+  nome         String
+  porte        String
+  raca         String?
+  observacoes  String?       @db.Text
+  atendimentos Atendimento[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([clienteId])
+}
+
+model Servico {
+  id           Int                  @id @default(autoincrement())
+  nome         String               @unique
+  ativo        Boolean              @default(true)
+  atendimentos AtendimentoServico[]
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+}
+
+model BlocoHorario {
+  id           Int           @id @default(autoincrement())
+  inicio       DateTime
+  fim          DateTime
+  atendimentos Atendimento[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([inicio, fim])
+}
+
+model Atendimento {
+  id                  Int                  @id @default(autoincrement())
+  blocoHorarioId      Int
+  bloco               BlocoHorario         @relation(fields: [blocoHorarioId], references: [id], onDelete: Restrict)
+  animalId            Int
+  animal              Animal               @relation(fields: [animalId], references: [id], onDelete: Restrict)
+  valorPrevisto       Decimal              @db.Decimal(12, 2)
+  valorFinal          Decimal?             @db.Decimal(12, 2)
+  modalidadeRetirada  ModalidadeTransporte
+  modalidadeDevolucao ModalidadeTransporte
+  statusOperacional   StatusOperacional    @default(AGUARDANDO)
+  observacoes         String?              @db.Text
+  recebidoEm          DateTime?
+  entregueEm          DateTime?
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  servicos            AtendimentoServico[]
+  divida              Divida?
+
+  @@unique([blocoHorarioId, animalId])
+  @@index([animalId, entregueEm])
+  @@index([statusOperacional, recebidoEm])
+}
+
+model AtendimentoServico {
+  atendimentoId       Int
+  servicoId           Int
+  atendimento         Atendimento @relation(fields: [atendimentoId], references: [id], onDelete: Cascade)
+  servico             Servico     @relation(fields: [servicoId], references: [id], onDelete: Restrict)
+  nomeServicoSnapshot String
+
+  @@id([atendimentoId, servicoId])
+  @@index([servicoId])
+}
+
+model Divida {
+  id            Int                @id @default(autoincrement())
+  atendimentoId Int                @unique
+  atendimento   Atendimento        @relation(fields: [atendimentoId], references: [id], onDelete: Restrict)
+  valorOriginal Decimal            @db.Decimal(12, 2)
+  valorAtual    Decimal            @db.Decimal(12, 2)
+  abatimentos   Abatimento[]
+  cobrancas     CobrancaDivida[]
+  ajustes       AjusteFinanceiro[]
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+}
+
+model Movimentacao {
+  id                   Int                @id @default(autoincrement())
+  clienteId            Int
+  cliente              Cliente            @relation(fields: [clienteId], references: [id], onDelete: Restrict)
+  tipo                 TipoMovimentacao
+  valor                Decimal            @db.Decimal(12, 2)
+  observacoes          String?            @db.Text
+  estornadaEm          DateTime?
+  referenciaOriginalId Int?               @unique
+  original             Movimentacao?      @relation("Correcoes", fields: [referenciaOriginalId], references: [id], onDelete: Restrict)
+  substituta           Movimentacao?      @relation("Correcoes")
+  abatimentos          Abatimento[]
+  ajustes              AjusteFinanceiro[]
+  createdAt            DateTime           @default(now())
+
+  @@index([clienteId, createdAt])
+}
+
+model Abatimento {
+  id             Int          @id @default(autoincrement())
+  movimentacaoId Int
+  movimentacao   Movimentacao @relation(fields: [movimentacaoId], references: [id], onDelete: Restrict)
+  dividaId       Int
+  divida         Divida       @relation(fields: [dividaId], references: [id], onDelete: Restrict)
+  valor          Decimal      @db.Decimal(12, 2)
+  createdAt      DateTime     @default(now())
+
+  @@unique([movimentacaoId, dividaId])
+  @@index([dividaId])
+}
+
+model Cobranca {
+  id           Int              @id @default(autoincrement())
+  clienteId    Int
+  cliente      Cliente          @relation(fields: [clienteId], references: [id], onDelete: Restrict)
+  mensagem     String           @db.Text
+  telefone     String           @db.VarChar(15)
+  valorTotal   Decimal          @db.Decimal(18, 2)
+  createdAt    DateTime         @default(now())
+  confirmadaEm DateTime?
+  itens        CobrancaDivida[]
+
+  @@index([clienteId, confirmadaEm])
+}
+
+model CobrancaDivida {
+  cobrancaId       Int
+  dividaId         Int
+  cobranca         Cobranca @relation(fields: [cobrancaId], references: [id], onDelete: Restrict)
+  divida           Divida   @relation(fields: [dividaId], references: [id], onDelete: Restrict)
+  saldoContemplado Decimal  @db.Decimal(12, 2)
+  coberturaVigente Decimal  @db.Decimal(12, 2)
+
+  @@id([cobrancaId, dividaId])
+  @@index([dividaId])
+}
+
+model AjusteFinanceiro {
+  id             Int           @id @default(autoincrement())
+  dividaId       Int?
+  movimentacaoId Int?
+  divida         Divida?       @relation(fields: [dividaId], references: [id], onDelete: Restrict)
+  movimentacao   Movimentacao? @relation(fields: [movimentacaoId], references: [id], onDelete: Restrict)
+  valorAnterior  Decimal       @db.Decimal(12, 2)
+  valorPosterior Decimal       @db.Decimal(12, 2)
+  motivo         String        @db.VarChar(500)
+  createdAt      DateTime      @default(now())
+
+  @@index([dividaId])
+  @@index([movimentacaoId])
+}
+
+model Operacao {
+  chave      String   @id @db.VarChar(80)
+  assinatura String   @db.Char(64)
+  resultado  Json
+  createdAt  DateTime @default(now())
+}

@@ -1,0 +1,181 @@
+import express from 'express';
+import bcrypt from 'bcrypt';
+import jwt from 'jsonwebtoken';
+import { rateLimit } from 'express-rate-limit';
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { db, Erro, mutacao, serializar, ausente, conflito, invalido } from './db.js';
+import { clienteExistente, financeiro, baixarFIFO, finalizar, ajustarDivida, ajustarMovimento,
+  previaCobranca, prepararCobranca, confirmarCobranca, historicoCobranca } from './financeiro.js';
+import { agenda, operacional, criarBloco, editarBloco, removerBloco, criarAtendimento,
+  editarAtendimento, removerAtendimento, receber, trocarBlocos } from './agenda.js';
+import { clientes, perfil, historico } from './cadastros.js';
+import { id, objeto, texto, obs, dinheiro, telefone, intervalo, novoAtendimento, editarAtendimento as editarAtendimentoSchema } from './validacao.js';
+
+const clienteSchema = objeto({ nome: texto(), telefone, endereco: texto(500), observacoes: obs });
+const animalSchema = objeto({ nome: texto(), porte: texto(60), raca: texto().nullable().optional(), observacoes: obs });
+const servicoSchema = objeto({ nome: texto(), ativo: z.boolean().optional() });
+const ajuste = objeto({ valor: dinheiro, motivo: texto(500) });
+const movimento = objeto({ valor: dinheiro, observacoes: obs });
+const login = objeto({ login: texto(), senha: z.string().min(1).refine(senha => Buffer.byteLength(senha) <= 72) });
+const fimAtendimento = objeto({ valorFinal: dinheiro, pagamentoRecebido: dinheiro.default('0.00') });
+const moverBloco = objeto({ novoInicio: z.iso.datetime({ offset: true }).transform(valor => new Date(valor)) });
+const posicaoEsperada = intervalo.safeExtend({
+  id, atendimentos: z.array(objeto({ id, statusOperacional: z.enum(['AGUARDANDO', 'RECEBIDO', 'ENTREGUE']) }))
+});
+const trocaBlocos = objeto({
+  dia: z.iso.date(),
+  adjacentes: z.boolean(),
+  blocos: z.tuple([posicaoEsperada, posicaoEsperada]).refine(([a, b]) => a.id !== b.id)
+});
+const chaveSchema = z.string().regex(/^[a-zA-Z0-9_-]{16,80}$/, 'Informe uma chave de idempotência válida.')
+  .transform(chave => chave.toLowerCase());
+
+export function criarApp({ segredo, log = console } = {}) {
+  if (!segredo || Buffer.byteLength(segredo) < 32) throw new Error('JWT_SECRET requer pelo menos 32 bytes.');
+  const app = express();
+  app.disable('x-powered-by');
+  app.use((req, res, next) => {
+    req.requestId = randomUUID();
+    res.set('X-Request-Id', req.requestId);
+    res.set('Cache-Control', 'no-store');
+    res.on('finish', () => log.info({
+      metodo: req.method, rota: req.route?.path ?? '(sem rota)', status: res.statusCode, requestId: req.requestId
+    }));
+    next();
+  });
+  app.use(express.json({ limit: '32kb' }));
+
+  const autenticar = erro => new Erro(401, 'NAO_AUTENTICADO', erro);
+  const enviar = (res, valor, status = 200) => res.status(status).json({ dados: serializar(valor) });
+  const ler = (rota, acao) => app.get(rota, async (req, res) => enviar(res, await acao(req)));
+  const parametro = req => {
+    if (!/^[1-9]\d*$/.test(req.params.id)) throw invalido('Identificador inválido.');
+    return id.parse(Number(req.params.id));
+  };
+  function escrever(metodo, rota, schema, acao, { status = 200, idempotente = false } = {}) {
+    app[metodo](rota, async (req, res) => {
+      const registro = req.params.id === undefined ? undefined : parametro(req);
+      const dados = schema ? schema.parse(req.body) : undefined;
+      const operacao = idempotente ? {
+        chave: chaveSchema.parse(req.get('Idempotency-Key')),
+        escopo: `${metodo} ${rota} ${registro ?? ''}`, dados: serializar(dados)
+      } : undefined;
+      const resultado = await mutacao(tx => acao(tx, registro, dados), operacao);
+      if (status === 204) return res.sendStatus(204);
+      enviar(res, resultado, status);
+    });
+  }
+
+  ler('/health', async () => {
+    await db.$queryRaw`SELECT 1`;
+    return { status: 'ok' };
+  });
+  app.post('/auth/login', rateLimit({
+    windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: 'draft-8', legacyHeaders: false,
+    skipSuccessfulRequests: true,
+    handler: (req, res, next) => next(new Erro(429, 'LIMITE_LOGIN', 'Limite de tentativas atingido. Tente novamente em 15 minutos.'))
+  }), async (req, res) => {
+    const dados = login.parse(req.body);
+    const admin = await db.administrador.findUnique({ where: { id: 1 } });
+    if (!admin) {
+      log.error({ requestId: req.requestId, codigo: 'ADMIN_SEM_SEED' });
+      throw new Erro(503, 'INICIALIZACAO', 'Conta administrativa ainda não inicializada.');
+    }
+    const senhaValida = await bcrypt.compare(dados.senha, admin.senhaHash);
+    if (admin.login !== dados.login || !senhaValida) throw autenticar('Identificador ou senha incorretos.');
+    const token = jwt.sign({ sub: String(admin.id) }, segredo, { algorithm: 'HS256', expiresIn: '12h', issuer: 'ajudapet' });
+    enviar(res, { token, login: admin.login });
+  });
+
+  app.use(async (req, res, next) => {
+    const token = req.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1];
+    if (!token) throw autenticar('Inicie a sessão.');
+    try {
+      const dados = jwt.verify(token, segredo, { algorithms: ['HS256'], issuer: 'ajudapet' });
+      if (dados.sub !== '1' || !dados.exp) throw new Error();
+    } catch {
+      throw autenticar('Sessão inválida ou expirada.');
+    }
+    next();
+  });
+  ler('/auth/me', async () => {
+    const admin = await db.administrador.findUnique({ where: { id: 1 }, select: { login: true } });
+    if (!admin) throw autenticar('Conta administrativa indisponível.');
+    return admin;
+  });
+
+  ler('/clientes', req => clientes(db, texto().optional().parse(req.query.busca || undefined)));
+  ler('/clientes/:id', req => perfil(db, parametro(req)));
+  ler('/clientes/:id/animais', async req => (await perfil(db, parametro(req))).animais);
+  ler('/animais/:id', async req => {
+    const animal = await db.animal.findUnique({ where: { id: parametro(req) }, include: { cliente: true } });
+    if (!animal) throw ausente('Animal não encontrado.');
+    return animal;
+  });
+  ler('/animais/:id/historico', req => historico(db, 'animal', parametro(req), req.query));
+  ler('/clientes/:id/historico', req => historico(db, 'cliente', parametro(req), req.query));
+  escrever('post', '/clientes', clienteSchema, (tx, _, data) => tx.cliente.create({ data }), { status: 201, idempotente: true });
+  escrever('patch', '/clientes/:id', clienteSchema.partial(), (tx, id, data) => tx.cliente.update({ where: { id }, data }));
+  escrever('post', '/clientes/:id/animais', animalSchema, async (tx, clienteId, dados) => {
+    await clienteExistente(tx, clienteId);
+    return tx.animal.create({ data: { ...dados, clienteId } });
+  }, { status: 201, idempotente: true });
+  escrever('patch', '/animais/:id', animalSchema.partial(), (tx, id, data) => tx.animal.update({ where: { id }, data }));
+
+  ler('/servicos', () => db.servico.findMany({ orderBy: [{ ativo: 'desc' }, { nome: 'asc' }] }));
+  escrever('post', '/servicos', servicoSchema, (tx, _, data) => tx.servico.create({ data }), { status: 201 });
+  escrever('patch', '/servicos/:id', servicoSchema.partial(), (tx, id, data) => tx.servico.update({ where: { id }, data }));
+
+  ler('/agenda', req => agenda(req.query.data));
+  ler('/operacional', req => operacional(req.query.data));
+  escrever('post', '/agenda/blocos', intervalo, (tx, _, dados) => criarBloco(tx, dados), { status: 201 });
+  escrever('post', '/agenda/blocos/troca', trocaBlocos, (tx, _, dados) => trocarBlocos(tx, dados));
+  escrever('patch', '/agenda/blocos/:id', z.union([intervalo, moverBloco]), editarBloco);
+  escrever('delete', '/agenda/blocos/:id', null, removerBloco, { status: 204 });
+  escrever('post', '/atendimentos', novoAtendimento, (tx, _, dados) => criarAtendimento(tx, dados), { status: 201, idempotente: true });
+  escrever('patch', '/atendimentos/:id', editarAtendimentoSchema, editarAtendimento);
+  escrever('delete', '/atendimentos/:id', null, removerAtendimento, { status: 204 });
+  escrever('patch', '/atendimentos/:id/status', objeto({ status: z.literal('RECEBIDO') }), receber);
+  escrever('post', '/atendimentos/:id/finalizar', fimAtendimento, finalizar, { idempotente: true });
+
+  ler('/clientes/:id/financeiro', req => db.$transaction(tx => financeiro(tx, parametro(req)), { isolationLevel: 'RepeatableRead' }));
+  for (const [rota, tipo] of [['pagamentos', 'PAGAMENTO'], ['compensacoes', 'COMPENSACAO']]) {
+    escrever('post', `/clientes/:id/${rota}`, movimento, async (tx, id, dados) => {
+      await clienteExistente(tx, id);
+      return baixarFIFO(tx, id, tipo, dados.valor, dados.observacoes);
+    }, { status: 201, idempotente: true });
+  }
+  escrever('patch', '/dividas/:id', ajuste, ajustarDivida, { idempotente: true });
+  escrever('patch', '/movimentacoes/:id', ajuste, ajustarMovimento, { idempotente: true });
+  ler('/clientes/:id/cobranca', req => db.$transaction(tx => previaCobranca(tx, parametro(req)), { isolationLevel: 'RepeatableRead' }));
+  ler('/clientes/:id/cobrancas', async req => {
+    const id = parametro(req);
+    await clienteExistente(db, id);
+    return historicoCobranca(db, id);
+  });
+  escrever('post', '/clientes/:id/cobranca/preparar', null, prepararCobranca, { status: 201 });
+  escrever('post', '/clientes/:id/cobrancas', objeto({ cobrancaId: id }), (tx, id, dados) => confirmarCobranca(tx, id, dados.cobrancaId));
+
+  app.use((req, res, next) => next(ausente('Rota não encontrada.')));
+  app.use((erro, req, res, next) => {
+    if (res.headersSent) return next(erro);
+    let resposta = erro;
+    if (erro instanceof z.ZodError) {
+      const item = erro.issues[0];
+      resposta = invalido(`Dados inválidos${item.path.length ? ' em ' + item.path.join('.') : ''}. ${/^[A-Z]/.test(item.message) && !item.message.startsWith('Invalid') ? item.message : 'Confira o formato informado.'}`);
+      resposta.detalhes = { campo: item.path.at(-1), tipo: item.code };
+    } else if (erro.type === 'entity.parse.failed') resposta = new Erro(400, 'JSON_INVALIDO', 'O corpo deve ser JSON válido.');
+    else if (erro.type === 'entity.too.large') resposta = new Erro(413, 'CORPO_GRANDE', 'O corpo excede o tamanho permitido.');
+    else if (erro.code === 'P2025') resposta = ausente();
+    else if (erro.code === 'P2002' || erro.code === 'P2003') resposta = conflito('Já existe um registro correspondente ou o vínculo impede a operação.');
+    if (!(resposta instanceof Erro)) {
+      log.error({ requestId: req.requestId, rota: req.route?.path, metodo: req.method, tipo: erro.name, codigo: erro.code ?? erro.errorCode });
+      resposta = new Erro(500, 'ERRO_INTERNO', 'Não foi possível concluir a operação.');
+    }
+    res.status(resposta.status).json({
+      erro: { codigo: resposta.codigo, mensagem: resposta.message, requestId: req.requestId, detalhes: serializar(resposta.detalhes) }
+    });
+  });
+  return app;
+}

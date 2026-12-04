@@ -1,10 +1,13 @@
+const { ErroVisivel, erroHttp } = require('./erros.cjs');
+
 async function requisicao(base, rota, { token, metodo = 'GET', dados, chave, expirar, signal } = {}) {
-  if (!base) throw new Error('Configure EXPO_PUBLIC_API_URL para conectar ao servidor.');
+  if (!base) throw new ErroVisivel('O sistema está indisponível neste aparelho. Fale com o suporte.');
   const controle = new AbortController();
   const cancelar = () => controle.abort();
   if (signal?.aborted) cancelar();
   signal?.addEventListener('abort', cancelar);
-  const temporizador = setTimeout(cancelar, 20000);
+  let expirou = false;
+  const temporizador = setTimeout(() => { expirou = true; cancelar(); }, 20000);
   try {
     let resposta;
     try {
@@ -19,16 +22,21 @@ async function requisicao(base, rota, { token, metodo = 'GET', dados, chave, exp
         body: dados === undefined ? undefined : JSON.stringify(dados)
       });
     } catch {
-      throw new Error('Não foi possível conectar à API. Verifique a rede e tente novamente.');
+      if (expirou || metodo !== 'GET') {
+        throw new ErroVisivel(metodo === 'GET'
+          ? 'O sistema demorou para responder. Tente carregar novamente.'
+          : 'Não recebemos a confirmação. Confira se a alteração foi salva antes de tentar novamente.');
+      }
+      throw new ErroVisivel('Não foi possível conectar ao sistema. Confira sua internet e tente novamente.');
     }
     if (resposta.status === 204) return;
-    const conteudo = await resposta.json().catch(() => ({}));
     if (resposta.status === 401 && token) expirar?.();
-    if (!resposta.ok) {
-      const erro = new Error(conteudo.erro?.mensagem ?? 'O servidor não conseguiu processar a solicitação.');
-      erro.status = resposta.status;
-      erro.requestId = conteudo.erro?.requestId;
-      throw erro;
+    const conteudo = await resposta.json().catch(() => null);
+    if (!resposta.ok) throw erroHttp(resposta.status, rota, token, conteudo?.erro);
+    if (!conteudo || !Object.hasOwn(conteudo, 'dados')) {
+      throw new ErroVisivel(metodo === 'GET'
+        ? 'Não foi possível carregar os dados. Tente novamente.'
+        : 'Não recebemos a confirmação. Confira se a alteração foi salva antes de tentar novamente.');
     }
     return conteudo.dados;
   } finally {

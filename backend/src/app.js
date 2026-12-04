@@ -8,7 +8,7 @@ import { db, Erro, mutacao, serializar, ausente, conflito, invalido } from './db
 import { clienteExistente, financeiro, baixarFIFO, finalizar, ajustarDivida, ajustarMovimento,
   previaCobranca, prepararCobranca, confirmarCobranca, historicoCobranca } from './financeiro.js';
 import { agenda, operacional, criarBloco, editarBloco, removerBloco, criarAtendimento,
-  editarAtendimento, removerAtendimento, receber } from './agenda.js';
+  editarAtendimento, removerAtendimento, receber, trocarBlocos } from './agenda.js';
 import { clientes, perfil, historico } from './cadastros.js';
 import { id, objeto, texto, obs, dinheiro, telefone, intervalo, novoAtendimento, editarAtendimento as editarAtendimentoSchema } from './validacao.js';
 
@@ -20,6 +20,14 @@ const movimento = objeto({ valor: dinheiro, observacoes: obs });
 const login = objeto({ login: texto(), senha: z.string().min(1).refine(senha => Buffer.byteLength(senha) <= 72) });
 const fimAtendimento = objeto({ valorFinal: dinheiro, pagamentoRecebido: dinheiro.default('0.00') });
 const moverBloco = objeto({ novoInicio: z.iso.datetime({ offset: true }).transform(valor => new Date(valor)) });
+const posicaoEsperada = intervalo.safeExtend({
+  id, atendimentos: z.array(objeto({ id, statusOperacional: z.enum(['AGUARDANDO', 'RECEBIDO', 'ENTREGUE']) }))
+});
+const trocaBlocos = objeto({
+  dia: z.iso.date(),
+  adjacentes: z.boolean(),
+  blocos: z.tuple([posicaoEsperada, posicaoEsperada]).refine(([a, b]) => a.id !== b.id)
+});
 const chaveSchema = z.string().regex(/^[a-zA-Z0-9_-]{16,80}$/, 'Informe uma chave de idempotência válida.')
   .transform(chave => chave.toLowerCase());
 
@@ -122,6 +130,7 @@ export function criarApp({ segredo, log = console } = {}) {
   ler('/agenda', req => agenda(req.query.data));
   ler('/operacional', req => operacional(req.query.data));
   escrever('post', '/agenda/blocos', intervalo, (tx, _, dados) => criarBloco(tx, dados), { status: 201 });
+  escrever('post', '/agenda/blocos/troca', trocaBlocos, (tx, _, dados) => trocarBlocos(tx, dados));
   escrever('patch', '/agenda/blocos/:id', z.union([intervalo, moverBloco]), editarBloco);
   escrever('delete', '/agenda/blocos/:id', null, removerBloco, { status: 204 });
   escrever('post', '/atendimentos', novoAtendimento, (tx, _, dados) => criarAtendimento(tx, dados), { status: 201, idempotente: true });
@@ -155,6 +164,7 @@ export function criarApp({ segredo, log = console } = {}) {
     if (erro instanceof z.ZodError) {
       const item = erro.issues[0];
       resposta = invalido(`Dados inválidos${item.path.length ? ' em ' + item.path.join('.') : ''}. ${/^[A-Z]/.test(item.message) && !item.message.startsWith('Invalid') ? item.message : 'Confira o formato informado.'}`);
+      resposta.detalhes = { campo: item.path.at(-1), tipo: item.code };
     } else if (erro.type === 'entity.parse.failed') resposta = new Erro(400, 'JSON_INVALIDO', 'O corpo deve ser JSON válido.');
     else if (erro.type === 'entity.too.large') resposta = new Erro(413, 'CORPO_GRANDE', 'O corpo excede o tamanho permitido.');
     else if (erro.code === 'P2025') resposta = ausente();

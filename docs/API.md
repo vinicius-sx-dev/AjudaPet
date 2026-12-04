@@ -38,6 +38,7 @@ Envie `Idempotency-Key` (UUID recomendado, 16 a 80 caracteres alfanuméricos, h�
 | PATCH `/servicos/:id` | Edita nome ou ativa/desativa. |
 | GET `/agenda?data=AAAA-MM-DD` | Lista blocos que intersectam o dia com os atendimentos. |
 | POST `/agenda/blocos` | `inicio`, `fim`. |
+| POST `/agenda/blocos/troca` | `dia` (AAAA-MM-DD), `adjacentes` e os dois `blocos` com `id`, `inicio`, `fim` e seus `atendimentos` (somente `id` e `statusOperacional`). Retorna os dois blocos atualizados em ordem cronológica. |
 | PATCH / DELETE `/agenda/blocos/:id` | Altera `inicio` e `fim` ou move com `novoInicio` mantendo duração. DELETE exige bloco vazio. |
 | POST `/atendimentos` **chave** | Cria atendimento, com destino existente ou intervalo novo. |
 | PATCH / DELETE `/atendimentos/:id` | Atualiza campos editáveis ou move para destino existente/novo. DELETE exige atendimento aguardando. |
@@ -77,3 +78,7 @@ Exemplo de confirmação de entrega:
 ```json
 {"valorFinal":"80.00","pagamentoRecebido":"30.00"}
 ```
+
+### Troca de horários
+
+A API compara o estado enviado com a agenda atual sob o mesmo bloqueio das outras mutações. Horários adjacentes preservam a janela original e a folga. Horários separados trocam de início, preservando as durações e os demais blocos. O retorno 409 usa `AGENDA_ATUALIZADA` para uma prévia desatualizada, `BLOCO_PROTEGIDO` para atendimento entregue e `TROCA_SEM_ESPACO` quando a configuração final não cabe. Consulte a agenda novamente após uma falha de comunicação ou conflito.

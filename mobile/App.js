@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, KeyboardAvoidingView, Linking, Platform, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, BackHandler, KeyboardAvoidingView, Image, Linking, Platform, ScrollView, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Agenda, Operacional } from './src/agenda';
@@ -7,9 +7,11 @@ import { Animal, Clientes, Historico, Perfil, Servicos } from './src/clientes';
 import { Cadastro, FormAtendimento, FormBloco, FormEntrega, FormFinanceiro, FormServico } from './src/formularios';
 import { api, apagarRascunho, apagarSessao, lerRascunho, lerSessao, salvarRascunho, salvarSessao } from './src/api';
 import { Botao, Campo, Erro, Texto, cores, estilo, useEnvio } from './src/ui';
+import erros from './src/erros.cjs';
 import formatos from './src/formatos.cjs';
 
 const { local, reais, whatsapp } = formatos;
+const marca = require('./assets/ajudapet.jpg');
 const abas = ['Agenda', 'Operacional', 'Clientes'];
 const paginas = {
   animal: Animal, atendimento: FormAtendimento, bloco: FormBloco, entrega: FormEntrega,
@@ -20,19 +22,25 @@ function Login({ entrar, erroSessao }) {
   const [login, definirLogin] = useState('');
   const [senha, definirSenha] = useState('');
   const envio = useEnvio(api);
-  return <ScrollView contentContainerStyle={estilo.pagina} keyboardShouldPersistTaps="handled">
-    <Text style={estilo.titulo}>AjudaPet</Text>
-    <Texto suave>Entre com a conta administrativa do petshop.</Texto>
-    <Campo rotulo="Identificador" value={login} onChangeText={definirLogin} autoCapitalize="none" editable={!envio.ocupado} />
-    <Campo rotulo="Senha" value={senha} onChangeText={definirSenha} secureTextEntry editable={!envio.ocupado} />
+  const [tentou, definirTentou] = useState(false);
+  return <ScrollView contentContainerStyle={[estilo.pagina, { justifyContent: 'center', flexGrow: 1 }]} keyboardShouldPersistTaps="handled">
+    <View style={{ alignItems: 'center', gap: 8, marginBottom: 12 }}>
+      <Image source={marca} accessibilityIgnoresInvertColors style={{ width: 84, height: 84, borderRadius: 20 }} />
+      <Text style={estilo.titulo}>AjudaPet</Text>
+      <Texto suave>Entre com a conta administrativa do petshop.</Texto>
+    </View>
+    <Campo erro={tentou && !login.trim() ? "Informe seu identificador." : undefined} rotulo="Identificador" value={login} onChangeText={definirLogin} autoCapitalize="none" editable={!envio.ocupado} />
+    <Campo erro={tentou && !senha ? "Informe sua senha." : undefined} rotulo="Senha" value={senha} onChangeText={definirSenha} secureTextEntry editable={!envio.ocupado} />
     <Erro mensagem={envio.erro || erroSessao} />
-    <Botao titulo={envio.ocupado ? 'Entrando…' : 'Entrar'} disabled={envio.ocupado} onPress={() =>
-      envio.executar(async () => {
+    <Botao titulo={envio.ocupado ? 'Entrando…' : 'Entrar'} disabled={envio.ocupado} onPress={() => {
+      definirTentou(true);
+      if (!login.trim() || !senha) return;
+      return envio.executar(async () => {
         const resultado = await api('/auth/login', { metodo: 'POST', dados: { login, senha } });
         await salvarSessao(resultado.token);
         entrar(resultado.token);
-      })
-    } />
+      });
+    }} />
   </ScrollView>;
 }
 
@@ -72,7 +80,7 @@ function Aplicacao() {
           definirToken(sessao);
         }
       } catch (erro) {
-        definirErroSessao(erro.message);
+        definirErroSessao(erros.mensagemDaFalha(erro));
       } finally {
         definirIniciando(false);
       }
@@ -104,7 +112,7 @@ function Aplicacao() {
     try {
       await acao();
     } catch (erro) {
-      definirErroCobranca(erro.message);
+      definirErroCobranca(erros.mensagemDaFalha(erro));
     } finally {
       operacaoCobranca.current = false;
       definirCobrando(false);
@@ -121,7 +129,7 @@ function Aplicacao() {
         await Linking.openURL(url);
       } catch {
         await apagarRascunho();
-        throw new Error('Não foi possível abrir o WhatsApp. Nenhuma cobrança foi confirmada.');
+        throw new erros.ErroVisivel('Não foi possível abrir o WhatsApp. Nenhuma cobrança foi confirmada. Confira o aplicativo e o telefone do cliente.');
       }
       definirRascunho(pendente);
     });
@@ -152,13 +160,16 @@ function Aplicacao() {
   const Tela = paginas[pagina?.tipo];
   const TelaComDia = aba === 'Agenda' ? Agenda : Operacional;
 
-  if (iniciando) return <ActivityIndicator style={{ flex: 1 }} accessibilityLabel="Restaurando sessão" color={cores.azul} />;
+  if (iniciando) return <ActivityIndicator style={{ flex: 1 }} accessibilityLabel="Restaurando sessão" color={cores.marca} />;
   if (!token) return <Login erroSessao={erroSessao} entrar={sessao => { definirErroSessao(''); definirToken(sessao); }} />;
 
   return <>
     <View style={{ paddingHorizontal: 16, paddingVertical: 9, backgroundColor: cores.cartao, gap: 8 }}>
       <View style={[estilo.linha, { justifyContent: 'space-between' }]}>
-        <Text style={estilo.titulo}>{pagina?.titulo ?? aba}</Text>
+        <View style={[estilo.linha, { flex: 1 }]}>
+          {!pagina && <Image source={marca} style={{ width: 32, height: 32, borderRadius: 9 }} />}
+          <Text style={[estilo.titulo, { flexShrink: 1 }]}>{pagina?.titulo ?? aba}</Text>
+        </View>
         {pagina ? <Botao titulo="Voltar" tipo="leve" onPress={voltar} />
           : <Botao titulo="Configurações" tipo="leve" onPress={() => abrir('config', 'Configurações')} />}
       </View>
@@ -181,7 +192,7 @@ function Aplicacao() {
         </>}
       </ScrollView>
       : aba === 'Clientes' ? <Clientes app={app} /> : <TelaComDia app={app} dia={dia} mudarDia={mudarDia} />}
-    {!pagina && <View style={{ flexDirection: 'row', justifyContent: 'space-evenly', padding: 8, backgroundColor: cores.cartao }}>
+    {!pagina && <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-evenly', gap: 4, padding: 8, backgroundColor: cores.cartao, borderTopWidth: 1, borderColor: cores.marcaBorda }}>
       {abas.map(nome => <Botao key={nome} titulo={nome} tipo={aba === nome ? 'primario' : 'leve'}
         selecionado={aba === nome} onPress={() => definirAba(nome)} />)}
     </View>}

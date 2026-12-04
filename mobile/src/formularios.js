@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Botao, Campo, Erro, Estado, Texto, estilo, useDados, useEnvio } from './ui';
+import erros from './erros.cjs';
 import formatos from './formatos.cjs';
 
 const { instante, local, dinheiro, dataHora, entradaLocal, centavos, decimal, reais } = formatos;
@@ -11,8 +12,8 @@ const camposCliente = [
 ];
 const camposAnimal = [['nome', 'Nome'], ['porte', 'Porte'], ['raca', 'Raça'], ['observacoes', 'Observações']];
 
-export function Campos({ campos, valores, definir, ocupado }) {
-  return campos.map(([nome, rotulo, teclado]) => <Campo key={nome} rotulo={rotulo} value={valores[nome] ?? ''}
+export function Campos({ campos, valores, definir, ocupado, envio }) {
+  return campos.map(([nome, rotulo, teclado]) => <Campo key={nome} erro={envio?.campo === nome ? envio.erro : undefined} rotulo={rotulo} value={valores[nome] ?? ''}
     editable={!ocupado} onChangeText={valor => definir(atual => ({ ...atual, [nome]: valor }))} keyboardType={teclado} />);
 }
 
@@ -33,8 +34,8 @@ export function Cadastro({ app, tipo, inicial = {}, clienteId, aoSalvar, voltar 
     ? (inicial.id ? '/animais/' + inicial.id : '/clientes/' + clienteId + '/animais')
     : '/clientes' + (inicial.id ? '/' + inicial.id : '');
   return <>
-    <Campos campos={campos} valores={dados} definir={definir} ocupado={envio.ocupado} />
-    <Erro mensagem={envio.erro} />
+    <Campos campos={campos} valores={dados} definir={definir} ocupado={envio.ocupado} envio={envio} />
+    <Erro mensagem={!campos.some(([nome]) => nome === envio.campo) && envio.erro} />
     <Botao titulo={envio.ocupado ? 'Salvando…' : 'Salvar cadastro'} disabled={envio.ocupado} onPress={() =>
       envio.executar(async enviar => {
         const registro = await enviar(rota, inicial.id ? 'PATCH' : 'POST', animal ? animalPayload(dados) : recortar(dados, campos), !inicial.id);
@@ -46,10 +47,10 @@ export function Cadastro({ app, tipo, inicial = {}, clienteId, aoSalvar, voltar 
   </>;
 }
 
-export function CamposIntervalo({ inicio, fim, definirInicio, definirFim, soInicio = false, ocupado }) {
+export function CamposIntervalo({ inicio, fim, definirInicio, definirFim, soInicio = false, ocupado, envio }) {
   return <>
-    <Campo rotulo="Início (DD/MM/AAAA HH:MM)" value={inicio} onChangeText={definirInicio} editable={!ocupado} />
-    {!soInicio && <Campo rotulo="Fim (DD/MM/AAAA HH:MM)" value={fim} onChangeText={definirFim} editable={!ocupado} />}
+    <Campo erro={['inicio', 'novoInicio'].includes(envio?.campo) ? envio.erro : undefined} rotulo="Início (DD/MM/AAAA HH:MM)" value={inicio} onChangeText={definirInicio} editable={!ocupado} />
+    {!soInicio && <Campo erro={envio?.campo === 'fim' ? envio.erro : undefined} rotulo="Fim (DD/MM/AAAA HH:MM)" value={fim} onChangeText={definirFim} editable={!ocupado} />}
   </>;
 }
 
@@ -58,13 +59,13 @@ export function FormBloco({ app, bloco, dia, arrasteInicio }) {
   const [fim, definirFim] = useState(entradaLocal(bloco ? local(bloco.fim) : dia + ' 09:00'));
   const envio = useEnvio(app.requisitar);
   return <>
-    <CamposIntervalo {...{ inicio, fim, definirInicio, definirFim }} soInicio={Boolean(arrasteInicio)} ocupado={envio.ocupado} />
+    <CamposIntervalo {...{ inicio, fim, definirInicio, definirFim }} soInicio={Boolean(arrasteInicio)} ocupado={envio.ocupado} envio={envio} />
     {arrasteInicio && <Texto suave>A duração e os atendimentos do bloco serão preservados.</Texto>}
-    <Erro mensagem={envio.erro} />
+    <Erro mensagem={!['inicio', 'novoInicio', 'fim'].includes(envio.campo) && envio.erro} />
     <Botao titulo={envio.ocupado ? 'Salvando…' : 'Salvar bloco'} disabled={envio.ocupado} onPress={() =>
       envio.executar(async enviar => {
         await enviar('/agenda/blocos' + (bloco ? '/' + bloco.id : ''), bloco ? 'PATCH' : 'POST',
-          arrasteInicio ? { novoInicio: instante(inicio) } : { inicio: instante(inicio), fim: instante(fim) });
+          arrasteInicio ? { novoInicio: instante(inicio, 'inicio') } : { inicio: instante(inicio, 'inicio'), fim: instante(fim, 'fim') });
         app.concluir();
       })
     } />
@@ -143,7 +144,7 @@ export function FormAtendimento({ app, dia, item, bloco, clienteInicial, inicioL
           onPress={() => definirBloco(registro.id)} disabled={envio.ocupado} />)}
       </View>
     </Estado>
-    {!blocoId && <CamposIntervalo {...{ inicio, fim, definirInicio, definirFim }} ocupado={envio.ocupado} />}
+    {!blocoId && <CamposIntervalo {...{ inicio, fim, definirInicio, definirFim }} ocupado={envio.ocupado} envio={envio} />}
     {!somenteMover && <>
       <Text style={estilo.subtitulo}>Serviços</Text>
       <Estado recurso={catalogo} vazio={ativos?.length === 0 && 'Cadastre ou ative um serviço nas configurações.'}>
@@ -153,24 +154,24 @@ export function FormAtendimento({ app, dia, item, bloco, clienteInicial, inicioL
           onPress={() => definirServicos(atuais => atuais.includes(servico.id) ? atuais.filter(id => id !== servico.id) : [...atuais, servico.id])}
           disabled={envio.ocupado} />)}</View>
       </Estado>
-      <Campo rotulo="Valor previsto (R$)" value={valor} onChangeText={definirValor} keyboardType="decimal-pad" editable={!envio.ocupado} />
+      <Campo erro={envio.campo === 'valorPrevisto' ? envio.erro : undefined} rotulo="Valor previsto (R$)" value={valor} onChangeText={definirValor} keyboardType="decimal-pad" editable={!envio.ocupado} />
       <Campo rotulo="Observações" value={observacoes} onChangeText={definirObs} editable={!envio.ocupado} />
       <Transporte rotulo="Quem leva o animal ao petshop?" valor={retirada} definir={definirRetirada} ocupado={envio.ocupado} />
       <Transporte rotulo="Quem devolve ou retira o animal?" valor={devolucao} definir={definirDevolucao} ocupado={envio.ocupado} />
       {!item && <Botao titulo={recebido ? 'Já recebido ✓' : 'Ainda aguardando'} selecionado={recebido}
         tipo={recebido ? 'primario' : 'leve'} disabled={envio.ocupado} onPress={() => definirRecebido(atual => !atual)} />}
     </>}
-    <Erro mensagem={envio.erro} />
+    <Erro mensagem={!['inicio', 'fim', 'valorPrevisto'].includes(envio.campo) && envio.erro} />
     <Botao titulo={envio.ocupado ? 'Salvando…' : somenteMover ? 'Mover atendimento' : 'Salvar atendimento'} disabled={envio.ocupado}
       onPress={() => envio.executar(async enviar => {
-        if (!animal) throw new Error('Selecione um animal.');
-        const destino = blocoId ? { blocoHorarioId: blocoId } : { intervalo: { inicio: instante(inicio), fim: instante(fim) } };
+        if (!animal) throw new erros.ErroVisivel('Selecione um animal.');
+        const destino = blocoId ? { blocoHorarioId: blocoId } : { intervalo: { inicio: instante(inicio, 'inicio'), fim: instante(fim, 'fim') } };
         const dados = somenteMover ? destino : {
-          ...destino, servicoIds: servicos, valorPrevisto: dinheiro(valor),
+          ...destino, servicoIds: servicos, valorPrevisto: dinheiro(valor, 'valorPrevisto'),
           modalidadeRetirada: retirada, modalidadeDevolucao: devolucao, observacoes,
           ...(!item && { animalId: animal.id, clienteId: cliente.id, statusInicial: recebido ? 'RECEBIDO' : 'AGUARDANDO' })
         };
-        if (!somenteMover && !servicos.length) throw new Error('Selecione ao menos um serviço.');
+        if (!somenteMover && !servicos.length) throw new erros.ErroVisivel('Selecione ao menos um serviço.');
         await enviar('/atendimentos' + (item ? '/' + item.id : ''), item ? 'PATCH' : 'POST', dados, !item);
         app.concluir();
       })}
@@ -184,20 +185,20 @@ export function FormEntrega({ app, item }) {
   const [pagamento, definirPagamento] = useState('0,00');
   const envio = useEnvio(app.requisitar);
   let saldoPrevisto;
-  try { saldoPrevisto = decimal(centavos(saldo.dados.saldo) + centavos(dinheiro(valor)) - centavos(dinheiro(pagamento))); } catch {}
+  try { saldoPrevisto = decimal(centavos(saldo.dados.saldo) + centavos(dinheiro(valor, 'valor')) - centavos(dinheiro(pagamento))); } catch {}
   return <>
     <Texto>{item.animal.nome} · {item.animal.cliente.nome}</Texto>
-    <Campo rotulo="Valor final (R$)" value={valor} onChangeText={definirValor} keyboardType="decimal-pad" editable={!envio.ocupado} />
-    <Campo rotulo="Pagamento recebido (R$)" value={pagamento} onChangeText={definirPagamento} keyboardType="decimal-pad" editable={!envio.ocupado} />
+    <Campo erro={envio.campo === 'valorFinal' ? envio.erro : undefined} rotulo="Valor final (R$)" value={valor} onChangeText={definirValor} keyboardType="decimal-pad" editable={!envio.ocupado} />
+    <Campo erro={envio.campo === 'pagamentoRecebido' ? envio.erro : undefined} rotulo="Pagamento recebido (R$)" value={pagamento} onChangeText={definirPagamento} keyboardType="decimal-pad" editable={!envio.ocupado} />
     <Estado recurso={saldo}>{saldo.dados && <>
       <Texto>Saldo antes da entrega: {reais(saldo.dados.saldo)}</Texto>
       {saldoPrevisto && <Texto>Saldo previsto após a entrega: {reais(saldoPrevisto)}</Texto>}
       {centavos(saldo.dados.saldo) > 0n && <Texto suave>O pagamento abate as dívidas mais antigas, depois esta visita.</Texto>}
     </>}</Estado>
-    <Erro mensagem={envio.erro} />
+    <Erro mensagem={!['valorFinal', 'pagamentoRecebido'].includes(envio.campo) && envio.erro} />
     <Botao titulo={envio.ocupado ? 'Confirmando…' : 'Confirmar entrega e registrar valores'} disabled={envio.ocupado || !saldo.dados}
       onPress={() => envio.executar(async enviar => {
-        await enviar('/atendimentos/' + item.id + '/finalizar', 'POST', { valorFinal: dinheiro(valor), pagamentoRecebido: dinheiro(pagamento) }, true);
+        await enviar('/atendimentos/' + item.id + '/finalizar', 'POST', { valorFinal: dinheiro(valor, 'valorFinal'), pagamentoRecebido: dinheiro(pagamento, 'pagamentoRecebido') }, true);
         app.concluir();
       })}
     />
@@ -209,12 +210,12 @@ export function FormFinanceiro({ app, rota, metodo, titulo, inicial = '', correc
   const [nota, definirNota] = useState('');
   const envio = useEnvio(app.requisitar);
   return <>
-    <Campo rotulo="Valor (R$)" value={valor} onChangeText={definirValor} keyboardType="decimal-pad" editable={!envio.ocupado} />
-    <Campo rotulo={correcao ? 'Motivo obrigatório' : 'Observação opcional'} value={nota} onChangeText={definirNota} editable={!envio.ocupado} />
-    <Erro mensagem={envio.erro} />
+    <Campo erro={envio.campo === 'valor' ? envio.erro : undefined} rotulo="Valor (R$)" value={valor} onChangeText={definirValor} keyboardType="decimal-pad" editable={!envio.ocupado} />
+    <Campo erro={['motivo', 'observacoes'].includes(envio.campo) ? envio.erro : undefined} rotulo={correcao ? 'Motivo obrigatório' : 'Observação opcional'} value={nota} onChangeText={definirNota} editable={!envio.ocupado} />
+    <Erro mensagem={!['valor', 'motivo', 'observacoes'].includes(envio.campo) && envio.erro} />
     <Botao titulo={envio.ocupado ? 'Registrando…' : titulo} disabled={envio.ocupado} onPress={() =>
       envio.executar(async enviar => {
-        await enviar(rota, metodo, { valor: dinheiro(valor), [correcao ? 'motivo' : 'observacoes']: nota }, true);
+        await enviar(rota, metodo, { valor: dinheiro(valor, 'valor'), [correcao ? 'motivo' : 'observacoes']: nota }, true);
         app.concluir();
       })
     } />
@@ -226,9 +227,9 @@ export function FormServico({ app, servico }) {
   const [ativo, definirAtivo] = useState(servico?.ativo ?? true);
   const envio = useEnvio(app.requisitar);
   return <>
-    <Campo rotulo="Nome do serviço" value={nome} onChangeText={definirNome} editable={!envio.ocupado} />
+    <Campo erro={envio.campo === 'nome' ? envio.erro : undefined} rotulo="Nome do serviço" value={nome} onChangeText={definirNome} editable={!envio.ocupado} />
     <Botao titulo={ativo ? 'Ativo ✓' : 'Desativado'} tipo={ativo ? 'primario' : 'leve'} onPress={() => definirAtivo(atual => !atual)} disabled={envio.ocupado} />
-    <Erro mensagem={envio.erro} />
+    <Erro mensagem={!['nome'].includes(envio.campo) && envio.erro} />
     <Botao titulo={envio.ocupado ? 'Salvando…' : 'Salvar serviço'} disabled={envio.ocupado} onPress={() =>
       envio.executar(async enviar => {
         await enviar('/servicos' + (servico ? '/' + servico.id : ''), servico ? 'PATCH' : 'POST', { nome, ativo });

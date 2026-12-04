@@ -1,4 +1,4 @@
-import { db, ausente, conflito } from './db.js';
+import { db, ausente, conflito, Erro } from './db.js';
 import { diaLocal, hoje } from './validacao.js';
 
 export const atendimentoDetalhes = {
@@ -35,6 +35,60 @@ export async function editarBloco(tx, id, dados) {
     ? { inicio: dados.novoInicio, fim: new Date(+dados.novoInicio + (+bloco.fim - +bloco.inicio)) }
     : dados;
   return tx.blocoHorario.update({ where: { id }, data: await intervaloLivre(tx, intervalo, id) });
+}
+
+export async function trocarBlocos(tx, { dia: data, blocos: esperados, adjacentes }) {
+  const dia = diaLocal(data);
+  const limite = dia.plus({ days: 1 }).startOf('day');
+  const agenda = await tx.blocoHorario.findMany({
+    where: sobreposicao(dia.toJSDate(), limite.toJSDate()),
+    orderBy: { inicio: 'asc' }
+  });
+  const indices = esperados.map(esperado => agenda.findIndex(bloco =>
+    bloco.id === esperado.id && +bloco.inicio === +esperado.inicio && +bloco.fim === +esperado.fim
+  )).sort((a, b) => a - b);
+  const falha = (codigo, mensagem) => new Erro(409, codigo, mensagem);
+  const desatualizada = () => falha('AGENDA_ATUALIZADA', 'A agenda mudou. Confira os horários e tente novamente.');
+  if (indices[0] < 0 || indices[0] === indices[1] || (indices[1] === indices[0] + 1) !== adjacentes) {
+    throw desatualizada();
+  }
+  const [a, b] = indices.map(i => agenda[i]);
+  const ids = [a.id, b.id];
+  const atendimentos = await tx.atendimento.findMany({
+    where: { blocoHorarioId: { in: ids } },
+    select: { id: true, blocoHorarioId: true, statusOperacional: true }
+  });
+  if (atendimentos.some(item => item.statusOperacional === 'ENTREGUE')) {
+    throw falha('BLOCO_PROTEGIDO', 'Um dos horários contém atendimento finalizado e não pode ser movido.');
+  }
+  for (const bloco of esperados) {
+    const atuais = atendimentos.filter(item => item.blocoHorarioId === bloco.id);
+    const statusPorId = new Map(bloco.atendimentos.map(item => [item.id, item.statusOperacional]));
+    if (atuais.length !== bloco.atendimentos.length || statusPorId.size !== atuais.length
+      || atuais.some(item => statusPorId.get(item.id) !== item.statusOperacional)) throw desatualizada();
+  }
+
+  const duracaoA = +a.fim - +a.inicio;
+  const duracaoB = +b.fim - +b.inicio;
+  const inicioA = adjacentes ? +b.fim - duracaoA : +b.inicio;
+  const novos = [
+    { id: b.id, inicio: a.inicio, fim: new Date(+a.inicio + duracaoB) },
+    { id: a.id, inicio: new Date(inicioA), fim: new Date(inicioA + duracaoA) }
+  ];
+  const [primeiro, segundo] = novos;
+  if (primeiro.fim > segundo.inicio || novos.some(bloco => +bloco.inicio < dia.toMillis() || +bloco.fim > limite.toMillis())) {
+    throw falha('TROCA_SEM_ESPACO', 'Um dos horários não cabe no espaço disponível para a troca.');
+  }
+  const ocupado = await tx.blocoHorario.findFirst({
+    where: { id: { notIn: ids }, OR: novos.map(({ inicio, fim }) => sobreposicao(inicio, fim)) }
+  });
+  if (ocupado) throw falha('TROCA_SEM_ESPACO', 'Um dos horários não cabe no espaço disponível para a troca.');
+
+  const resultado = [];
+  for (const { id, ...dados } of novos) {
+    resultado.push(await tx.blocoHorario.update({ where: { id }, data: dados }));
+  }
+  return resultado;
 }
 
 export async function removerBloco(tx, id) {

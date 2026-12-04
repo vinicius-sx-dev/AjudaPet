@@ -11,7 +11,7 @@ const rotulos = {
 
 function Saldo({ cliente }) {
   return <>
-    <Text style={{ ...estilo.subtitulo, color: centavos(cliente.saldo) > 0n ? cores.vermelho : cores.verde }}>
+    <Text style={[estilo.horario, { color: centavos(cliente.saldo) > 0n ? cores.ambar : cores.verde }]}>
       Saldo devedor: {reais(cliente.saldo)}
     </Text>
     <Texto suave>{centavos(cliente.saldoNaoCobrado) > 0n
@@ -21,7 +21,7 @@ function Saldo({ cliente }) {
 }
 
 function Cobrar({ app, cliente }) {
-  return <Botao titulo="Realizar cobrança" tipo="verde"
+  return <Botao titulo="Realizar cobrança" tipo="whatsapp"
     disabled={centavos(cliente.saldo) === 0n || app.cobrando || Boolean(app.rascunho)}
     onPress={() => app.cobrar(cliente.id, cliente.nome)} />;
 }

@@ -1,0 +1,204 @@
+import React, { useState } from 'react';
+import { Text, View } from 'react-native';
+import { Transporte } from './formularios';
+import { Paginacao } from './gestao';
+import { Botao, Campo, Erro, Estado, Texto, estilo, useDados, useEnvio } from './ui';
+import formatos from './formatos.cjs';
+import erros from './erros.cjs';
+
+const { local, dataBR, dataHora, dinheiro, instante, reais } = formatos;
+const dias = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
+const estados = { ATIVA: 'Ativo', PAUSADA: 'Pausado', ENCERRADA: 'Encerrado' };
+const hoje = () => local().slice(0, 10);
+
+export function Recorrencias({ app }) {
+  const [pagina, mudarPagina] = useState(1);
+  const [busca, mudarBusca] = useState('');
+  const recurso = useDados(app.requisitar, '/recorrencias?pagina=' + pagina +
+    (busca.trim() ? '&busca=' + encodeURIComponent(busca.trim()) : ''), app.versao);
+  return <>
+    <Botao titulo="Novo horário fixo" onPress={() => app.abrir('formRecorrencia', 'Novo horário fixo')} />
+    <Campo rotulo="Buscar tutor ou pet" value={busca} onChangeText={texto => { mudarBusca(texto); mudarPagina(1); }} />
+    <Estado recurso={recurso} vazio={recurso.dados?.total === 0 && 'Nenhum horário fixo encontrado.'}>
+      {recurso.dados?.itens.map(s => <View key={s.id} style={estilo.painel}>
+        <Text style={estilo.subtitulo}>{s.animal.nome} · {estados[s.estado]}</Text>
+        <Texto>{s.animal.cliente.nome} · {s.diasSemana.map(d => dias[d - 1]).join(', ')}</Texto>
+        <Texto>{s.horaInicio}–{s.horaFim} · {reais(s.valorPrevisto)}</Texto>
+        <Botao titulo="Ver horário fixo" tipo="leve" onPress={() => app.abrir('serie', s.animal.nome, { id: s.id })} />
+      </View>)}
+      <Paginacao {...{ recurso, pagina, mudarPagina }} />
+    </Estado>
+  </>;
+}
+
+export function FormRecorrencia({ app, serie }) {
+  const [busca, mudarBusca] = useState('');
+  const [cliente, mudarCliente] = useState(serie?.animal.cliente);
+  const [animal, mudarAnimal] = useState(serie?.animal);
+  const [selecao, mudarSelecao] = useState(serie?.diasSemana ?? []);
+  const [inicioLocal, mudarInicio] = useState(serie?.inicioLocal ?? hoje());
+  const [fimLocal, mudarFim] = useState(serie?.fimLocal ?? '');
+  const [horaInicio, mudarHoraInicio] = useState(serie?.horaInicio ?? '08:00');
+  const [horaFim, mudarHoraFim] = useState(serie?.horaFim ?? '09:00');
+  const [valor, mudarValor] = useState(serie?.valorPrevisto ?? '');
+  const [retirada, mudarRetirada] = useState(serie?.modalidadeRetirada ?? 'PETSHOP');
+  const [devolucao, mudarDevolucao] = useState(serie?.modalidadeDevolucao ?? 'PETSHOP');
+  const [observacoes, mudarObs] = useState(serie?.observacoes ?? '');
+  const [servicoIds, mudarServicos] = useState(serie?.servicos.map(s => s.servicoId) ?? []);
+  const [previa, definirPrevia] = useState(null);
+  const clientes = useDados(app.requisitar, cliente || previa ? null : '/clientes?busca=' + encodeURIComponent(busca), app.versao);
+  const animais = useDados(app.requisitar, cliente && !previa ? '/clientes/' + cliente.id + '/animais' : null, app.versao);
+  const catalogo = useDados(app.requisitar, previa ? null : '/servicos', app.versao);
+  const envio = useEnvio(app.requisitar);
+  const alternar = (lista, valor) => lista.includes(valor) ? lista.filter(item => item !== valor) : [...lista, valor];
+  const campo = (rotulo, value, onChangeText, props) => <Campo {...{ rotulo, value, onChangeText, ...props }} editable={!envio.ocupado} />;
+
+  if (previa) return <>
+    <Text style={estilo.subtitulo}>Prévia dos próximos horários</Text>
+    <Texto>{previa.ocorrencias.length} datas na janela atual · {previa.substituir} visitas futuras a substituir · {previa.preservar} protegidas</Texto>
+    {previa.ocorrencias.length === 0 && <Texto suave>Esta regra não tem datas dentro dos próximos 30 dias.</Texto>}
+    {previa.ocorrencias.map(item => <View key={item.data} style={estilo.painel}>
+      <Texto>{dataHora(item.inicio)} – {dataHora(item.fim)}</Texto>
+      {item.preservada && <Texto suave>Atendimento preservado</Texto>}
+      {item.conflito && <Erro mensagem={item.conflito} />}
+    </View>)}
+    {previa.ocorrencias.some(item => item.conflito) && <Texto>As datas em conflito ficarão disponíveis para resolução manual.</Texto>}
+    <Erro mensagem={envio.erro} />
+    <Botao titulo="Confirmar horário fixo" disabled={envio.ocupado} onPress={() => envio.executar(async enviar => {
+      await enviar(serie ? '/recorrencias/' + serie.id : '/recorrencias', serie ? 'PATCH' : 'POST', {
+        regra: previa.regra, hash: previa.hash, confirmar: true, ...(serie && { versao: previa.versao })
+      }, true);
+      app.concluir();
+    })} />
+    <Botao titulo="Rever dados" tipo="leve" disabled={envio.ocupado} onPress={() => definirPrevia(null)} />
+  </>;
+
+  return <>
+    {cliente ? <>
+      <View style={estilo.linha}>
+        <Texto>{cliente.nome}</Texto>
+        <Botao titulo="Trocar cliente" tipo="leve" onPress={() => { mudarCliente(null); mudarAnimal(null); }} />
+      </View>
+      <Estado recurso={animais} vazio={animais.dados?.length === 0 && 'Nenhum animal cadastrado.'}>
+        <View style={estilo.linha}>{animais.dados?.map(pet => <Botao key={pet.id} titulo={pet.nome}
+          tipo={animal?.id === pet.id ? 'primario' : 'leve'} selecionado={animal?.id === pet.id} onPress={() => mudarAnimal(pet)} />)}</View>
+      </Estado>
+    </> : <>
+      {campo('Buscar cliente ou animal', busca, mudarBusca)}
+      <Estado recurso={clientes} vazio={clientes.dados?.length === 0 && 'Nenhum cliente encontrado.'}>
+        <View style={estilo.linha}>{clientes.dados?.map(tutor => <Botao key={tutor.id} titulo={tutor.nome} tipo="leve"
+          onPress={() => mudarCliente(tutor)} />)}</View>
+      </Estado>
+    </>}
+    <Text style={estilo.subtitulo}>Dias da semana</Text>
+    <View style={estilo.linha}>
+      {dias.map((dia, i) => <Botao key={dia} titulo={dia} tipo={selecao.includes(i + 1) ? 'primario' : 'leve'}
+        selecionado={selecao.includes(i + 1)} onPress={() => mudarSelecao(alternar(selecao, i + 1))} />)}
+      <Botao titulo="Todos os dias" tipo={selecao.length === 7 ? 'primario' : 'leve'} selecionado={selecao.length === 7}
+        onPress={() => mudarSelecao(selecao.length === 7 ? [] : [1, 2, 3, 4, 5, 6, 7])} />
+    </View>
+    {campo('Data inicial (AAAA-MM-DD)', inicioLocal, mudarInicio)}
+    {campo('Data final opcional (AAAA-MM-DD)', fimLocal, mudarFim)}
+    {campo('Hora inicial (HH:MM)', horaInicio, mudarHoraInicio)}
+    {campo('Hora final (HH:MM)', horaFim, mudarHoraFim)}
+    {/^[0-2]\d:[0-5]\d$/.test(horaFim) && horaFim < horaInicio && <Texto suave>O horário termina no dia seguinte.</Texto>}
+    <Text style={estilo.subtitulo}>Serviços</Text>
+    <Estado recurso={catalogo}>
+      <View style={estilo.linha}>{catalogo.dados?.filter(s => s.ativo || servicoIds.includes(s.id)).map(s => <Botao key={s.id}
+        titulo={s.ativo ? s.nome : s.nome + ' (desativado)'} selecionado={servicoIds.includes(s.id)}
+        tipo={servicoIds.includes(s.id) ? 'primario' : 'leve'} onPress={() => mudarServicos(alternar(servicoIds, s.id))} />)}</View>
+    </Estado>
+    {campo('Valor previsto (R$)', valor, mudarValor, { keyboardType: 'decimal-pad' })}
+    {campo('Observações', observacoes, mudarObs)}
+    <Transporte rotulo="Quem leva o animal ao petshop?" valor={retirada} definir={mudarRetirada} ocupado={envio.ocupado} />
+    <Transporte rotulo="Quem devolve ou retira o animal?" valor={devolucao} definir={mudarDevolucao} ocupado={envio.ocupado} />
+    <Erro mensagem={envio.erro} />
+    <Botao titulo="Gerar prévia" disabled={envio.ocupado} onPress={() => envio.executar(async enviar => {
+      if (!animal || !selecao.length || !servicoIds.length) throw new erros.ErroVisivel('Selecione o animal, os dias da semana e os serviços.');
+      const regra = { animalId: animal.id, diasSemana: selecao, horaInicio: horaInicio.trim(), horaFim: horaFim.trim(),
+        inicioLocal: inicioLocal.trim(), fimLocal: fimLocal.trim() || null, valorPrevisto: dinheiro(valor, 'valorPrevisto'),
+        modalidadeRetirada: retirada, modalidadeDevolucao: devolucao, servicoIds, observacoes: observacoes.trim() };
+      const resultado = await enviar('/recorrencias/previa', 'POST', { regra, ...(serie && { serieId: serie.id }) });
+      definirPrevia({ ...resultado, regra });
+    })} />
+  </>;
+}
+
+function Resolver({ app, serie, item, aoResolver }) {
+  const [acao, mudarAcao] = useState(null);
+  const [inicio, mudarInicio] = useState(item.dataOriginal + ' ' + serie.horaInicio);
+  const [fim, mudarFim] = useState(item.dataOriginal + ' ' + serie.horaFim);
+  const envio = useEnvio(app.requisitar);
+  const agenda = useDados(app.requisitar, acao === 'associar' ? '/agenda?data=' + item.dataOriginal : null, app.versao);
+  const candidatos = agenda.dados?.flatMap(b => b.atendimentos).filter(a =>
+    a.animalId === serie.animalId && !a.ocorrencia && a.statusOperacional === 'AGUARDANDO');
+  const confirmar = dados => envio.executar(async enviar => {
+    const opcoes = typeof dados === 'function' ? dados() : dados;
+    await enviar('/recorrencias/' + serie.id + '/ocorrencias/resolver', 'POST', { dataOriginal: item.dataOriginal, acao, ...opcoes }, true);
+    aoResolver();
+  });
+  return <>
+    <View style={estilo.linha}>{[['associar', 'Associar visita'], ['remarcar', 'Remarcar esta ocorrência'], ['pular', 'Pular data']].map(([valor, titulo]) =>
+      <Botao key={valor} titulo={titulo} tipo={acao === valor ? 'primario' : 'leve'} onPress={() => mudarAcao(valor)} />)}</View>
+    {acao === 'associar' && <Estado recurso={agenda} vazio={candidatos?.length === 0 && 'Nenhuma visita manual aguardando para este pet.'}>
+      {candidatos?.map(a => <Botao key={a.id} titulo={'Vincular visita #' + a.id} disabled={envio.ocupado}
+        onPress={() => confirmar({ atendimentoId: a.id })} />)}
+    </Estado>}
+    {acao === 'remarcar' && <>
+      <Campo rotulo="Novo início (AAAA-MM-DD HH:MM)" value={inicio} onChangeText={mudarInicio} />
+      <Campo rotulo="Novo fim (AAAA-MM-DD HH:MM)" value={fim} onChangeText={mudarFim} />
+      <Botao titulo="Confirmar novo horário" disabled={envio.ocupado}
+        onPress={() => confirmar(() => ({ intervalo: { inicio: instante(inicio, 'inicio'), fim: instante(fim, 'fim') } }))} />
+    </>}
+    {acao === 'pular' && <Botao titulo="Confirmar que esta data será pulada" disabled={envio.ocupado} onPress={() => confirmar({})} />}
+    <Erro mensagem={envio.erro} />
+  </>;
+}
+
+export function Serie({ app, id }) {
+  const rota = '/recorrencias/' + id;
+  const [pagina, mudarPagina] = useState(1);
+  const recurso = useDados(app.requisitar, rota + '?pagina=' + pagina, app.versao);
+  const envio = useEnvio(app.requisitar);
+  const [acao, selecionar] = useState(null);
+  const [remover, definirRemover] = useState(true);
+  const serie = recurso.dados;
+  const rotulos = { pausar: 'Pausar', retomar: 'Retomar', encerrar: 'Encerrar' };
+  return <Estado recurso={recurso}>
+    {serie && <>
+      <Text style={estilo.subtitulo}>{serie.animal.nome} · {estados[serie.estado]}</Text>
+      <Texto>{serie.animal.cliente.nome} · {serie.diasSemana.map(d => dias[d - 1]).join(', ')} · {serie.horaInicio}–{serie.horaFim}</Texto>
+      {serie.estado !== 'ENCERRADA' && <View style={estilo.linha}>
+        <Botao titulo="Editar série" tipo="leve" onPress={() => app.abrir('formRecorrencia', 'Editar horário fixo', { serie })} />
+        {[serie.estado === 'ATIVA' ? 'pausar' : 'retomar', 'encerrar'].map(a =>
+          <Botao key={a} titulo={rotulos[a]} tipo="leve" onPress={() => { selecionar(a); definirRemover(true); }} />)}
+      </View>}
+      {acao && <View style={estilo.painel}>
+        <Texto>{acao === 'retomar' ? 'A série voltará a gerar suas próximas visitas.' : 'Escolha o que fazer com as visitas futuras ainda aguardando e sem alteração individual.'}</Texto>
+        {acao !== 'retomar' && <Botao tipo="leve" titulo={remover ? 'Remover visitas elegíveis ✓' : 'Manter visitas existentes'}
+          selecionado={remover} onPress={() => definirRemover(!remover)} />}
+        <Botao titulo={'Confirmar ' + rotulos[acao].toLowerCase()} disabled={envio.ocupado} onPress={() => envio.executar(async enviar => {
+          await enviar(rota + '/' + acao, 'POST', { versao: serie.versao, removerFuturos: acao !== 'retomar' && remover, confirmar: true }, true);
+          selecionar(null);
+          app.atualizar();
+        })} />
+        <Botao titulo="Cancelar" tipo="leve" onPress={() => selecionar(null)} />
+      </View>}
+      <Erro mensagem={envio.erro} />
+      {!serie.ocorrencias.length && <Texto suave>Nenhuma ocorrência nesta página.</Texto>}
+      {serie.ocorrencias.map(item => <View style={estilo.painel} key={item.id}>
+        <Texto>{dataBR(item.dataOriginal)} · {item.estado === 'CONFLITO' ? 'Conflito' :
+          item.estado === 'GERADA' ? item.excecao ? 'Ajustada individualmente' : 'Na agenda' :
+          item.estado === 'IGNORADA' ? 'Pulada' : 'Aguardando geração'}</Texto>
+        {item.atendimento?.bloco && <Texto suave>{dataHora(item.atendimento.bloco.inicio)}</Texto>}
+        {item.motivo && <Texto suave>{item.motivo}</Texto>}
+        {item.estado === 'CONFLITO' && serie.estado === 'ATIVA' &&
+          <Resolver {...{ app, serie, item }} aoResolver={app.atualizar} />}
+      </View>)}
+      <View style={estilo.linha}>
+        <Botao titulo="Ocorrências anteriores" tipo="leve" disabled={pagina === 1} onPress={() => mudarPagina(pagina - 1)} />
+        <Botao titulo="Próximas ocorrências" tipo="leve" disabled={serie.ocorrencias.length < 30} onPress={() => mudarPagina(pagina + 1)} />
+      </View>
+    </>}
+  </Estado>;
+}

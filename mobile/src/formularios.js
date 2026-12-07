@@ -72,7 +72,7 @@ export function FormBloco({ app, bloco, dia, arrasteInicio }) {
   </>;
 }
 
-function Transporte({ rotulo, valor, definir, ocupado }) {
+export function Transporte({ rotulo, valor, definir, ocupado }) {
   return <View style={{ gap: 5 }}>
     <Texto>{rotulo}</Texto>
     <View style={estilo.linha}>
@@ -114,6 +114,11 @@ export function FormAtendimento({ app, dia, item, bloco, clienteInicial, inicioL
 
   const ativos = catalogo.dados?.filter(servico => servico.ativo || item?.servicos.some(antigo => antigo.servicoId === servico.id));
   return <>
+    {item?.ocorrencia && <>
+      <Texto suave>Somente este atendimento será alterado.</Texto>
+      <Botao titulo="Abrir série para editar os futuros" tipo="leve"
+        onPress={() => app.abrir('serie', 'Horário fixo', { id: item.ocorrencia.recorrenciaId })} />
+    </>}
     {item ? <Texto>{item.animal.nome} · {item.animal.cliente.nome}</Texto> : <>
       {cliente
         ? <View style={estilo.linha}><Texto>{cliente.nome}</Texto><Botao titulo="Trocar cliente" tipo="leve" onPress={() => { definirCliente(null); definirAnimal(null); }} disabled={envio.ocupado} /></View>

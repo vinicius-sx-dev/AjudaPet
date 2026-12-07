@@ -36,6 +36,13 @@ const mensagensV3 = {
   'A movimentação já foi estornada.': 'Este registro já foi estornado. Atualize a tela para conferir.',
   'O cliente não tem saldo a cobrar.': 'Este cliente não possui valores pendentes para cobrar.',
   'O fim do período deve ser igual ou posterior ao início.': 'A data final deve ser igual ou posterior à inicial.',
+  'Os dados mudaram. Abra uma nova prévia antes de fechar o dia.': 'Os dados mudaram. Atualize a prévia antes de fechar o dia.',
+  'A série ou a agenda mudou. Gere uma nova prévia.': 'A série ou a agenda mudou. Volte e gere uma nova prévia.',
+  'Selecione um atendimento compatível que esteja aguardando.': 'Escolha uma visita que esteja aguardando, com o mesmo horário e serviços da série.',
+  'O animal já está neste bloco.': 'Este animal já está no horário escolhido.',
+  'O intervalo se sobrepõe a outro bloco.': 'O intervalo se sobrepõe a outro bloco da agenda.',
+  'A série usa um serviço desativado.': 'Edite a série e selecione serviços ativos.',
+  'Escolha hoje ou uma data anterior.': 'Escolha hoje ou uma data anterior.',
   'Data inválida.': 'Informe uma data válida.'
 };
 

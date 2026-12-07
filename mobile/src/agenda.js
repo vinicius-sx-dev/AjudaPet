@@ -119,6 +119,7 @@ export function CartaoAnimal({ item }) {
   const verde = item.statusOperacional === 'ENTREGUE';
   return <>
     <Text style={estilo.subtitulo}>{item.animal.nome}</Text>
+    {item.ocorrencia && <Texto suave>Fixo{item.ocorrencia.excecao ? ' · ajustado' : ''}</Texto>}
     <Texto>{item.animal.cliente.nome} · {item.servicos.map(servico => servico.nomeServicoSnapshot).join(', ')}</Texto>
     <Text style={estilo.valor}>{reais(item.valorFinal ?? item.valorPrevisto)}</Text>
     <Text style={{
@@ -130,7 +131,21 @@ export function CartaoAnimal({ item }) {
 }
 
 export function Agenda({ app, dia, mudarDia }) {
-  const recurso = useDados(app.requisitar, '/agenda?data=' + dia, app.versao);
+  const dataAtual = local().slice(0, 10);
+  const diasAdiante = Math.round((Date.parse(dia) - Date.parse(dataAtual)) / 86400000);
+  const precisaSincronizar = diasAdiante >= 30 && diasAdiante <= 365;
+  const [sincronizado, sincronizar] = useState(null);
+  const pronto = !precisaSincronizar || sincronizado === dia;
+  const envioSync = useEnvio(app.requisitar);
+  useEffect(() => {
+    if (!precisaSincronizar || sincronizado === dia) return;
+    void envioSync.executar(async enviar => {
+      await enviar('/recorrencias/sincronizar', 'POST', { data: dia }, true);
+      sincronizar(dia);
+    });
+  }, [dia, precisaSincronizar]);
+  const recurso = useDados(app.requisitar, pronto ? '/agenda?data=' + dia : null, app.versao);
+  const conflitos = useDados(app.requisitar, pronto ? '/recorrencias/conflitos?data=' + dia : null, app.versao);
   const envio = useEnvio(app.requisitar);
   const [arraste, definirArraste] = useState(null);
   const [hover, definirHover] = useState(null);
@@ -149,7 +164,7 @@ export function Agenda({ app, dia, mudarDia }) {
   const elevacao = useRef(new Animated.Value(1)).current;
   const acomodacao = useRef(new Animated.Value(0)).current;
   const epoca = useRef(0);
-  const blocos = recurso.dados;
+  const blocos = pronto ? recurso.dados : null;
   const alvos = useMemo(() => blocos ? datasDosAlvos(blocos, dia) : [], [blocos, dia]);
 
   function destinoEm(ponto, origem) {
@@ -405,8 +420,26 @@ export function Agenda({ app, dia, mudarDia }) {
         <SeletorDia dia={dia} mudarDia={mudarDia} />
         <View style={estilo.linha}>
           <Botao titulo="Novo bloco" tipo="leve" onPress={() => app.abrir('bloco', 'Novo bloco', { dia })} />
-          <Botao titulo="Inclusão rápida" onPress={() => app.abrir('atendimento', 'Inclusão rápida', { dia })} />
+          <Botao titulo="+ Atendimento" onPress={() => app.abrir('atendimento', 'Inclusão rápida', { dia })} />
+          <Botao titulo="Horários fixos" tipo="leve" onPress={() => app.abrir('recorrencias', 'Horários fixos')} />
         </View>
+        {diasAdiante > 365 && <Texto suave>Os horários fixos podem ser gerados até 365 dias à frente.</Texto>}
+        {!pronto && <>
+          <Texto suave>{envioSync.ocupado ? 'Sincronizando horários fixos…' : 'Sincronize os horários fixos para abrir esta data.'}</Texto>
+          <Erro mensagem={envioSync.erro} />
+          <Botao titulo="Sincronizar horários fixos" disabled={envioSync.ocupado} onPress={() => envioSync.executar(async enviar => {
+            await enviar('/recorrencias/sincronizar', 'POST', { data: dia }, true);
+            sincronizar(dia);
+          })} />
+        </>}
+        {conflitos.dados?.map(item => <View key={item.recorrenciaId} style={estilo.painel}>
+          <Texto>{item.recorrencia.animal.nome} · {item.motivo}</Texto>
+          <Botao titulo="Resolver horário fixo" tipo="leve" onPress={() => app.abrir('serie', 'Horário fixo', { id: item.recorrenciaId })} />
+        </View>)}
+        {conflitos.erro && <View style={estilo.painel}>
+          <Texto suave>Não foi possível conferir os conflitos de horários fixos.</Texto>
+          <Botao titulo="Recarregar conflitos" tipo="leve" onPress={conflitos.recarregar} />
+        </View>}
         <Erro mensagem={envio.erro || erroArraste} />
         {salvando && <Texto suave>Salvando agenda…</Texto>}
         <Estado recurso={recurso}>
@@ -462,14 +495,20 @@ export function Agenda({ app, dia, mudarDia }) {
   </View>;
 }
 
-export function Operacional({ app, dia, mudarDia }) {
+export function Operacional({ app, dia, mudarDia, somenteDia }) {
   const recurso = useDados(app.requisitar, '/operacional?data=' + dia, app.versao);
   const envio = useEnvio(app.requisitar);
   const [filtro, mudarFiltro] = useState(null);
   const itens = recurso.dados ?? [];
   const visiveis = itens.filter(item => !filtro || item.statusOperacional === filtro);
   return <ScrollView contentContainerStyle={estilo.pagina} keyboardShouldPersistTaps="handled">
-    <SeletorDia dia={dia} mudarDia={mudarDia} />
+    {!somenteDia && <SeletorDia dia={dia} mudarDia={mudarDia} />}
+    {dia <= local().slice(0, 10) && !somenteDia && <Botao
+      titulo={dia === local().slice(0, 10) ? 'Fechar o dia' : 'Fechamento retroativo'}
+      tipo="leve" onPress={() => app.abrir('fechar', 'Fechamento diário', { dia })} />}
+    {recurso.dados && itens.some(item => item.statusOperacional === 'RECEBIDO') && <Texto>
+      {itens.filter(item => item.statusOperacional === 'RECEBIDO').length} animais sob responsabilidade do petshop
+    </Texto>}
     <Botao titulo="Inclusão rápida" onPress={() => app.abrir('atendimento', 'Inclusão rápida', { dia })} />
     <View style={estilo.linha}>
       <Botao titulo={`Todos (${itens.length})`} tipo={filtro ? 'leve' : 'primario'} onPress={() => mudarFiltro(null)} />

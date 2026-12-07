@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, KeyboardAvoidingView, Image, Linking, Platform, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, BackHandler, KeyboardAvoidingView, Image, Linking, Platform, ScrollView, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Agenda, Operacional } from './src/agenda';
+import { Balanco, FecharDia, Fechamentos, Gestao } from './src/gestao';
+import { Ranking, Score } from './src/ranking';
+import { Recorrencias, Serie, FormRecorrencia } from './src/recorrencias';
 import { Animal, Clientes, Historico, Perfil, Servicos } from './src/clientes';
 import { Cadastro, FormAtendimento, FormBloco, FormEntrega, FormFinanceiro, FormServico } from './src/formularios';
 import { api, apagarRascunho, apagarSessao, lerRascunho, lerSessao, salvarRascunho, salvarSessao } from './src/api';
@@ -12,8 +15,10 @@ import formatos from './src/formatos.cjs';
 
 const { local, reais, whatsapp } = formatos;
 const marca = require('./assets/ajudapet.jpg');
-const abas = ['Agenda', 'Operacional', 'Clientes'];
+const abas = ['Agenda', 'Operacional', 'Clientes', 'Gestão'];
 const paginas = {
+  balanco: Balanco, fechar: FecharDia, fechamentos: Fechamentos, ranking: Ranking, score: Score,
+  recorrencias: Recorrencias, serie: Serie, formRecorrencia: FormRecorrencia, operacionalDia: Operacional,
   animal: Animal, atendimento: FormAtendimento, bloco: FormBloco, entrega: FormEntrega,
   financeiro: FormFinanceiro, historico: Historico, perfil: Perfil, servico: FormServico, servicos: Servicos
 };
@@ -59,7 +64,11 @@ function Aplicacao() {
   const sequenciaPaginas = useRef(0);
   const pagina = pilha.at(-1);
 
-  const atualizar = () => definirVersao(atual => atual + 1);
+  const atualizar = useCallback(() => definirVersao(atual => atual + 1), []);
+  useEffect(() => {
+    const assinatura = AppState.addEventListener('change', estado => { if (estado === 'active') atualizar(); });
+    return () => assinatura.remove();
+  }, [atualizar]);
   const voltar = useCallback(() => definirPilha(atual => atual.slice(0, -1)), []);
   const expirar = useCallback(() => {
     definirToken(null);
@@ -155,6 +164,9 @@ function Aplicacao() {
   }
   const app = {
     requisitar, versao, atualizar, abrir, voltar, rascunho, cobrando, cobrar,
+    verOperacional(data) {
+      abrir('operacionalDia', 'Operacional', { dia: data, mudarDia: () => {}, somenteDia: true });
+    },
     concluir() { atualizar(); fecharPagina(); }
   };
   const Tela = paginas[pagina?.tipo];
@@ -191,9 +203,9 @@ function Aplicacao() {
           <Botao titulo="Sair da sessão" tipo="leve" onPress={() => tarefaCobranca(sair)} />
         </>}
       </ScrollView>
-      : aba === 'Clientes' ? <Clientes app={app} /> : <TelaComDia app={app} dia={dia} mudarDia={mudarDia} />}
-    {!pagina && <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-evenly', gap: 4, padding: 8, backgroundColor: cores.cartao, borderTopWidth: 1, borderColor: cores.marcaBorda }}>
-      {abas.map(nome => <Botao key={nome} titulo={nome} tipo={aba === nome ? 'primario' : 'leve'}
+      : aba === 'Clientes' ? <Clientes app={app} /> : aba === 'Gestão' ? <Gestao app={app} /> : <TelaComDia app={app} dia={dia} mudarDia={mudarDia} />}
+    {!pagina && <View style={{ flexDirection: 'row', justifyContent: 'space-evenly', gap: 4, padding: 8, backgroundColor: cores.cartao, borderTopWidth: 1, borderColor: cores.marcaBorda }}>
+      {abas.map((nome, i) => <Botao key={nome} compacto icone={['▦', '✓', '◎', '≡'][i]} titulo={nome} tipo={aba === nome ? 'primario' : 'leve'}
         selecionado={aba === nome} onPress={() => definirAba(nome)} />)}
     </View>}
   </>;

@@ -192,7 +192,7 @@ test('agenda vazia mostra intervalo livre e acesso à inclusão rápida', async 
   const app = criarApp([]);
   const tela = render(<Agenda app={app} dia="2026-12-03" mudarDia={jest.fn()} />);
   await waitFor(() => expect(tela.getByText('Agendar neste intervalo')).toBeTruthy());
-  fireEvent.press(tela.getByText('Inclusão rápida'));
+  fireEvent.press(tela.getByText('+ Atendimento'));
   expect(app.abrir).toHaveBeenCalledWith('atendimento', 'Inclusão rápida', { dia: '2026-12-03' });
 });
 test('operacional recebido permite entrega e inclusão de outro animal', async () => {
@@ -250,6 +250,8 @@ test('perfil exibe dívida, movimentação auditada e cobrança, permitindo corr
 });
 test('agenda ocupada abre edição individual e operacional confirma recebimento', async () => {
   const app = criarApp([{ ...item.bloco, atendimentos: [item] }]);
+  app.requisitar.mockImplementation(async rota =>
+    rota.startsWith('/recorrencias/conflitos') ? [] : [{ ...item.bloco, atendimentos: [item] }]);
   const tela = render(<Agenda app={app} dia="2026-12-03" mudarDia={jest.fn()} />);
   await waitFor(() => expect(tela.getByText('Editar ou mover')).toBeTruthy());
   fireEvent.press(tela.getByText('Editar ou mover'));

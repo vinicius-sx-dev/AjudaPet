@@ -23,14 +23,16 @@ export const estilo = StyleSheet.create({
   erro: { color: cores.vermelho, backgroundColor: cores.vermelhoClaro, borderRadius: 12, padding: 8, fontSize: 14 }
 });
 
-export function Botao({ titulo, onPress, disabled, tipo = 'primario', selecionado }) {
+export function Botao({ titulo, onPress, disabled, tipo = 'primario', selecionado, compacto, icone }) {
   const leve = tipo === 'leve';
   const cor = tipo === 'perigo' ? cores.vermelho : tipo === 'verde' ? cores.verde : tipo === 'whatsapp' ? cores.whatsapp : cores.marca;
   return <Pressable
-    accessibilityRole="button" accessibilityState={{ disabled: Boolean(disabled), selected: Boolean(selecionado) }}
+    accessibilityRole="button" accessibilityLabel={titulo} accessibilityState={{ disabled: Boolean(disabled), selected: Boolean(selecionado) }}
     disabled={disabled} onPress={onPress}
-    style={({ pressed }) => [estilo.botao, { backgroundColor: leve ? cores.marcaClara : pressed && cor === cores.marca ? cores.marcaPressionada : cor, opacity: disabled ? 0.45 : pressed && (leve || cor !== cores.marca) ? 0.78 : 1 }]}
-  ><Text style={{ color: leve ? cores.marcaPressionada : cores.cartao, fontWeight: '700', fontSize: 14 }}>{titulo}</Text></Pressable>;
+    style={({ pressed }) => [estilo.botao, compacto && { flex: 1, paddingHorizontal: 2, paddingVertical: 5, minHeight: 48 }, { backgroundColor: leve ? cores.marcaClara : pressed && cor === cores.marca ? cores.marcaPressionada : cor, opacity: disabled ? 0.45 : pressed && (leve || cor !== cores.marca) ? 0.78 : 1 }]}
+  >{icone && <Text accessible={false} style={{ color: leve ? cores.marcaPressionada : cores.cartao, fontSize: 16 }}>{icone}</Text>}
+    <Text style={{ color: leve ? cores.marcaPressionada : cores.cartao, fontWeight: '700', fontSize: compacto ? 12 : 14 }}>{titulo}</Text>
+  </Pressable>;
 }
 
 export function Campo({ rotulo, erro, onFocus, onBlur, ...props }) {

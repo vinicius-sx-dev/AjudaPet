@@ -30,6 +30,10 @@ export function Clientes({ app }) {
   const [busca, definirBusca] = useState('');
   const recurso = useDados(app.requisitar, '/clientes?busca=' + encodeURIComponent(busca), app.versao);
   return <ScrollView contentContainerStyle={estilo.pagina} keyboardShouldPersistTaps="handled">
+    <View style={estilo.linha}>
+      <Botao titulo="Lista" selecionado />
+      <Botao titulo="Ranking" tipo="leve" onPress={() => app.abrir('ranking', 'Ranking de clientes')} />
+    </View>
     <Campo rotulo="Buscar por cliente ou animal" value={busca} onChangeText={definirBusca} />
     <Botao titulo="Novo cliente" onPress={() => app.abrir('cadastro', 'Novo cliente', { tipo: 'cliente' })} />
     <Estado recurso={recurso} vazio={recurso.dados?.length === 0 && 'Nenhum cliente encontrado.'}>

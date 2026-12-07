@@ -22,7 +22,7 @@ function recortar(dados, campos) {
 }
 
 function animalPayload(animal) {
-  return { ...recortar(animal, camposAnimal), raca: animal.raca?.trim() || null };
+  return { ...recortar(animal, camposAnimal), raca: animal.raca?.trim() || null, ...(animal.especie !== undefined && { especie: animal.especie }) };
 }
 
 export function Cadastro({ app, tipo, inicial = {}, clienteId, aoSalvar, voltar }) {
@@ -35,6 +35,13 @@ export function Cadastro({ app, tipo, inicial = {}, clienteId, aoSalvar, voltar 
     : '/clientes' + (inicial.id ? '/' + inicial.id : '');
   return <>
     <Campos campos={campos} valores={dados} definir={definir} ocupado={envio.ocupado} envio={envio} />
+    {animal && <View style={estilo.linha}>
+      <Texto>Espécie</Texto>
+      {[[null, 'Não informada'], ['CAO', 'Cachorro'], ['GATO', 'Gato'], ['OUTRO', 'Outro']].map(([valor, titulo]) =>
+        <Botao key={titulo} titulo={titulo} tipo={(dados.especie ?? null) === valor ? 'primario' : 'leve'}
+          selecionado={(dados.especie ?? null) === valor} disabled={envio.ocupado}
+          onPress={() => definir(atual => ({ ...atual, especie: valor }))} />)}
+    </View>}
     <Erro mensagem={!campos.some(([nome]) => nome === envio.campo) && envio.erro} />
     <Botao titulo={envio.ocupado ? 'Salvando…' : 'Salvar cadastro'} disabled={envio.ocupado} onPress={() =>
       envio.executar(async enviar => {

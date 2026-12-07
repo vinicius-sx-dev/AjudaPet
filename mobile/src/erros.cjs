@@ -43,6 +43,7 @@ const mensagensV3 = {
   'O intervalo se sobrepõe a outro bloco.': 'O intervalo se sobrepõe a outro bloco da agenda.',
   'A série usa um serviço desativado.': 'Edite a série e selecione serviços ativos.',
   'Escolha hoje ou uma data anterior.': 'Escolha hoje ou uma data anterior.',
+  'Há paradas que mudaram desde a seleção. Atualize a lista de clientes.': 'Há paradas que mudaram. Atualize a lista de clientes.',
   'Data inválida.': 'Informe uma data válida.'
 };
 
@@ -58,7 +59,16 @@ const campos = {
 function erroHttp(status, rota, token, resposta) {
   let mensagem = inesperado;
   let campo;
-  if (status === 401) {
+  const mensagensMapas = {
+    MAPAS_SEM_CONFIGURACAO: 'O Google Maps ainda não foi configurado neste servidor.',
+    MAPAS_INDISPONIVEL: 'O Google Maps está indisponível. Tente novamente em instantes.',
+    MAPAS_LIMITE: 'O limite de uso do Google Maps foi atingido. Os fluxos operacionais continuam disponíveis.',
+    MAPAS_SEM_ROTA: 'Não há um trajeto de carro para essas paradas. Revise os endereços ou desmarque uma parada.',
+    MAPAS_MUITOS_PETS: 'Divida os atendimentos em rotas menores, com até 250 pets.'
+  };
+  if (Object.hasOwn(mensagensMapas, resposta?.codigo)) {
+    mensagem = mensagensMapas[resposta.codigo];
+  } else if (status === 401) {
     mensagem = token ? 'Sua sessão expirou. Entre novamente para continuar.' : 'Usuário ou senha incorretos. Confira os dados e tente novamente.';
   } else if (status === 403) {
     mensagem = 'Sua conta não tem acesso a esta ação.';

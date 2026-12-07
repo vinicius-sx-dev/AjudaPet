@@ -503,6 +503,14 @@ export function Operacional({ app, dia, mudarDia, somenteDia }) {
   const visiveis = itens.filter(item => !filtro || item.statusOperacional === filtro);
   return <ScrollView contentContainerStyle={estilo.pagina} keyboardShouldPersistTaps="handled">
     {!somenteDia && <SeletorDia dia={dia} mudarDia={mudarDia} />}
+    {!somenteDia && dia === local().slice(0, 10) && <View style={estilo.linha}>
+      {app.rotaEmAndamento ? <Botao titulo="Voltar à rota" onPress={app.abrirMapa} /> : <>
+        <Botao titulo="Rota de retirada" onPress={() => app.abrir('planejarRota', 'Rota de retirada', { tipo: 'retirada' })} />
+        <Botao titulo="Rota de entrega" tipo="leve" onPress={() => app.abrir('planejarRota', 'Rota de entrega', { tipo: 'entrega' })} />
+      </>}
+    </View>}
+    {!somenteDia && dia <= local().slice(0, 10) && <Botao titulo="Transportes do dia" tipo="leve"
+      onPress={() => app.abrir('transportesDia', 'Transportes do dia', { dia })} />}
     {dia <= local().slice(0, 10) && !somenteDia && <Botao
       titulo={dia === local().slice(0, 10) ? 'Fechar o dia' : 'Fechamento retroativo'}
       tipo="leve" onPress={() => app.abrir('fechar', 'Fechamento diário', { dia })} />}

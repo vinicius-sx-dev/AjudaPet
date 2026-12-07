@@ -4,6 +4,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Agenda, Operacional } from './src/agenda';
 import { Balanco, FecharDia, Fechamentos, Gestao } from './src/gestao';
+import { PainelRota, PlanejarRota, TransportesDia } from './src/rotas';
 import { Ranking, Score } from './src/ranking';
 import { Recorrencias, Serie, FormRecorrencia } from './src/recorrencias';
 import { Animal, Clientes, Historico, Perfil, Servicos } from './src/clientes';
@@ -17,6 +18,7 @@ const { local, reais, whatsapp } = formatos;
 const marca = require('./assets/ajudapet.jpg');
 const abas = ['Agenda', 'Operacional', 'Clientes', 'Gestão'];
 const paginas = {
+  planejarRota: PlanejarRota, transportesDia: TransportesDia,
   balanco: Balanco, fechar: FecharDia, fechamentos: Fechamentos, ranking: Ranking, score: Score,
   recorrencias: Recorrencias, serie: Serie, formRecorrencia: FormRecorrencia, operacionalDia: Operacional,
   animal: Animal, atendimento: FormAtendimento, bloco: FormBloco, entrega: FormEntrega,
@@ -50,6 +52,8 @@ function Login({ entrar, erroSessao }) {
 }
 
 function Aplicacao() {
+  const [rotaAtiva, definirRotaAtiva] = useState(null);
+  const [mapaMaximizado, maximizarMapa] = useState(false);
   const [token, definirToken] = useState(null);
   const [iniciando, definirIniciando] = useState(true);
   const [erroSessao, definirErroSessao] = useState('');
@@ -71,6 +75,8 @@ function Aplicacao() {
   }, [atualizar]);
   const voltar = useCallback(() => definirPilha(atual => atual.slice(0, -1)), []);
   const expirar = useCallback(() => {
+    definirRotaAtiva(null);
+    maximizarMapa(false);
     definirToken(null);
     definirPilha([]);
     definirErroSessao('A sessão expirou. Entre novamente.');
@@ -108,6 +114,8 @@ function Aplicacao() {
 
   async function sair() {
     await apagarSessao();
+    definirRotaAtiva(null);
+    maximizarMapa(false);
     definirToken(null);
     definirPilha([]);
     definirErroSessao('');
@@ -164,6 +172,13 @@ function Aplicacao() {
   }
   const app = {
     requisitar, versao, atualizar, abrir, voltar, rascunho, cobrando, cobrar,
+    rotaEmAndamento: Boolean(rotaAtiva),
+    abrirMapa: () => maximizarMapa(true),
+    iniciarMapa(resultado) {
+      definirRotaAtiva(resultado);
+      maximizarMapa(true);
+      fecharPagina();
+    },
     verOperacional(data) {
       abrir('operacionalDia', 'Operacional', { dia: data, mudarDia: () => {}, somenteDia: true });
     },
@@ -204,6 +219,8 @@ function Aplicacao() {
         </>}
       </ScrollView>
       : aba === 'Clientes' ? <Clientes app={app} /> : aba === 'Gestão' ? <Gestao app={app} /> : <TelaComDia app={app} dia={dia} mudarDia={mudarDia} />}
+    {rotaAtiva && <PainelRota app={app} rota={rotaAtiva} maximizado={mapaMaximizado} maximizar={maximizarMapa}
+      finalizar={() => { maximizarMapa(false); definirRotaAtiva(null); atualizar(); }} />}
     {!pagina && <View style={{ flexDirection: 'row', justifyContent: 'space-evenly', gap: 4, padding: 8, backgroundColor: cores.cartao, borderTopWidth: 1, borderColor: cores.marcaBorda }}>
       {abas.map((nome, i) => <Botao key={nome} compacto icone={['▦', '✓', '◎', '≡'][i]} titulo={nome} tipo={aba === nome ? 'primario' : 'leve'}
         selecionado={aba === nome} onPress={() => definirAba(nome)} />)}

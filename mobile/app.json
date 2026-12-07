@@ -4,7 +4,12 @@
     "slug": "ajudapet",
     "version": "1.0.0",
     "orientation": "portrait",
-    "plugins": ["expo-secure-store"],
+    "plugins": [
+      "expo-secure-store",
+      ["expo-location", {
+        "locationWhenInUsePermission": "Permita que o AjudaPet use sua localização para iniciar a rota de transporte."
+      }]
+    ],
     "android": { "package": "com.ajudapet.app" },
     "ios": { "bundleIdentifier": "com.ajudapet.app" }
   }

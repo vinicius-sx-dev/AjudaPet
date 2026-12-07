@@ -175,6 +175,7 @@ export function FecharDia({ app, dia }) {
             })} />
         </>}
         <Botao titulo="Atualizar prévia" tipo="leve" disabled={envio.ocupado} onPress={recurso.recarregar} />
+        <Botao titulo="Transportes do dia" tipo="leve" onPress={() => app.abrir('transportesDia', 'Transportes do dia', { dia })} />
         <Botao titulo="Ver revisões" tipo="leve" onPress={() => app.abrir('fechamentos', 'Revisões do dia', { dia })} />
         {app.verOperacional && <Botao titulo="Abrir operacional" tipo="leve" onPress={() => app.verOperacional(dia)} />}
         <ResumoDiario app={app} resumo={confirmado?.resumo ?? (!previa.desatualizado ? previa.ultimo?.resumo : null) ?? previa.resumo} />

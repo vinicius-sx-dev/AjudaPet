@@ -4,8 +4,19 @@
     "slug": "ajudapet",
     "version": "1.0.0",
     "orientation": "portrait",
-    "plugins": ["expo-secure-store"],
-    "android": { "package": "com.ajudapet.app" },
-    "ios": { "bundleIdentifier": "com.ajudapet.app" }
+    "plugins": [
+      "expo-secure-store"
+    ],
+    "android": {
+      "package": "com.ajudapet.app"
+    },
+    "ios": {
+      "bundleIdentifier": "com.ajudapet.app"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "8ecbfb7b-0c17-4013-9083-d2c3114a8478"
+      }
+    }
   }
 }

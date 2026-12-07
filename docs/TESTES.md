@@ -83,6 +83,39 @@ npm run test:coverage
 
 O relatório de cobertura do backend aparece no terminal. O mobile grava também `coverage/lcov-report/index.html`, `coverage/lcov.info` e `coverage/coverage-summary.json`. Os arquivos de cobertura são gerados localmente e ignorados pelo Git.
 
-Para adicionar regressões, use `backend/tests/*.test.js` nas regras isoladas, `backend/tests/api.integration.js` no contrato HTTP/MySQL e `mobile/tests/*.test.jsx` nos componentes e hooks. Os testes `*.test.cjs` existentes verificam utilitários pelo Node. O estado dos mocks é limpo entre testes. Não use banco real de clientes na execução da integração, que recria o schema de testes.
+Para adicionar regressões, use `backend/tests/*.test.js` nas regras isoladas, `backend/tests/api.integration.js` no contrato HTTP/MySQL e `mobile/tests/*.test.jsx` nos componentes e hooks. Os testes `*.test.cjs` existentes verificam utilitários pelo Node. O estado dos mocks é limpo entre testes. Não use banco real de clientes na execução da integração, que exige um banco de testes novo e aplica migrações aditivas.
 
 A ampliação alterou testes, dependências de desenvolvimento e comandos de verificação. Nenhuma alteração funcional foi necessária nas regras da aplicação durante esta bateria.
+
+## Expansão pós-MVP V1
+
+| Verificação | Resultado |
+| --- | --- |
+| Linha de base em `f46223b` | 50 testes backend e 49 mobile aprovados. O runner inicialmente parou por ausência do MySQL de teste. |
+| `npm test` no backend | 56 aprovados. |
+| `npm run test:integration` no MySQL 8.4.11 local descartável | 26 grupos aprovados, incluindo as regressões do MVP. |
+| Migrações | Aplicadas em banco vazio e sobre o schema anterior com registros sintéticos. Foram preservados 1 atendimento, 1 movimentação e saldo de R$ 54,83 na amostra. |
+| `npm run test:coverage` no backend | 71,18% de linhas no conjunto unitário. Os fluxos HTTP/MySQL foram medidos separadamente pela integração. |
+| `npm test` no mobile | 9 utilitários e 43 testes de componentes aprovados. |
+| `npm run test:coverage` no mobile | 43 testes de componentes aprovados. |
+| Expo SDK 58 | Exportação Android e iOS concluída. `expo install --check` online expirou e a checagem offline reportou dependências atualizadas com validação limitada. |
+| Android físico, APK antigo e evidências visuais | Pendentes. Ambiente sem SDK Android, emulador ou dispositivo. |
+| Northflank | SHA e migrações em produção pendentes de confirmação pelo responsável. |
+
+A segunda execução completa de integração corrigiu duas fixtures históricas que misturavam campos de relação de formas incompatíveis com Prisma. Sempre use uma base local nova terminada em `_test` para cada execução de `npm run test:integration`. O runner aplica `migrate deploy` e mantém os dados de teste para inspeção.
+
+| Casos | Evidência e limites |
+| --- | --- |
+| SCORE-01 a 06 | Limites, inatividade, pagamento parcial, visita grátis, compensação e estorno em unidade. Score e posição global validados por HTTP. Empates e volume real ainda pedem cobertura específica. |
+| REP-01 a 07 | Caixa negativo por correção, FIFO por coorte, diferenças por data efetiva e reconciliação por corte. Massa extensa e EXPLAIN sobre dados representativos pendentes. |
+| FEC-01 a 04 | Confirmação manual em horários representativos de todo o dia, oito chamadas concorrentes, hash vencido, revisão imutável e pendências. Fluxo de confirmação explícita e 409 testados no mobile. |
+| REC-01 a 07 | Calendário, ocorrência real, conflitos, associação, remoção, edição de série, pausa, retomada e entrega cobertos em regras ou MySQL. Reinício do gerador com falhas injetadas, catálogo desativado, drag específico de recorrências e ações no Android ainda pedem casos próprios. |
+| SEC-01 e MIG-01 | JWT, validação, concorrência e migrações em dados sintéticos exercitados. Instalação do APK anterior ainda pendente. |
+
+### Validação manual em Android
+
+1. Instale o app Expo SDK 58 com a API de teste. Confirme sessão restaurada, quatro abas, botão Voltar do Android e telas em um aparelho pequeno e outro maior.
+2. Na Agenda, crie uma visita, mova com a alça e repita pela ação manual. No Operacional, receba e entregue. Confira saldo, ranking e balanço, incluindo a atualização ao voltar de segundo plano.
+3. Abra Fechar o dia antes das 18h30 e visualize a prévia. Verifique que sair da tela preserva o histórico. Volte, confirme, altere um dado e confirme uma nova revisão.
+4. Crie uma série em múltiplos dias sobre um bloco exato e um horário parcialmente ocupado. Resolva o conflito, mova uma ocorrência e edite a série. Confira que a alteração individual foi preservada.
+5. Simule sessão expirada, perda de conexão e retorno do WhatsApp. Confirme o rascunho apenas após o envio no WhatsApp.

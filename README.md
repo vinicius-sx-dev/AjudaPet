@@ -2,18 +2,20 @@
 
 Aplicativo administrativo para um petshop. Organize a agenda por blocos, acompanhe a retirada e a devolução dos animais, registre recebimentos e compensações e prepare cobranças individuais pelo WhatsApp.
 
+A aba Gestão reúne balanço semanal, fechamentos diários, ranking e horários fixos. Consulte [as regras da expansão](docs/POS_MVP_V1.md).
+
 ## Requisitos
 
 - Git, Node.js 24 LTS e npm. Versões usadas na verificação: Node 24.22.3 e npm 11.19.1.
 - MySQL 8.4 e cliente MySQL. Docker Desktop com Compose é uma alternativa à instalação nativa.
-- Android ou iOS com ambiente compatível com Expo SDK 54. O projeto usa Expo 54, React 19.1 e React Native 0.81.5.
+- Android ou iOS com ambiente compatível com Expo SDK 58. O projeto usa Expo 58.1, React 19.3 e React Native 0.88.1.
 
 ## 1. Obter o projeto
 
 ```powershell
 git clone https://github.com/vinicius-sx-dev/AjudaPet.git
 cd AjudaPet
-git switch feat/ajudapet-mvp-v3
+git switch feat/gestao-pos-mvp-v1
 ```
 
 ## 2. Preparar o MySQL
@@ -87,7 +89,7 @@ Defina `EXPO_PUBLIC_API_URL` no arquivo do mobile antes de abrir o app:
 | Celular na mesma rede que o computador | `http://192.168.1.20:4000` (substitua pelo IPv4 LAN de `ipconfig`) |
 | Simulador iOS em macOS | `http://localhost:4000` |
 
-Abra o QR code com um cliente Expo compatível com SDK 54 ou os atalhos do Expo para emulador/simulador. As dependências nativas utilizadas fazem parte dos módulos suportados pelo Expo Go desse SDK. Se o Expo Go disponível no seu dispositivo não aceitar o SDK 54, use um build local com `npx expo run:android` (Android Studio e SDK Android instalados) ou `npx expo run:ios` (macOS e Xcode). A execução nativa dessas alternativas depende das ferramentas do dispositivo. Se o dispositivo bloquear HTTP local em um build, aponte para um endpoint HTTPS acessível. Em produção, utilize HTTPS no endpoint público atrás de um proxy reverso. Restrinja a porta 4000 e o MySQL à rede apropriada.
+Abra o QR code com um cliente Expo compatível com SDK 58 ou os atalhos do Expo para emulador/simulador. As dependências nativas utilizadas fazem parte dos módulos suportados pelo Expo Go desse SDK. Se o Expo Go disponível no seu dispositivo não aceitar o SDK 58, use um build local com `npx expo run:android` (Android Studio e SDK Android instalados) ou `npx expo run:ios` (macOS e Xcode). A execução nativa dessas alternativas depende das ferramentas do dispositivo. Se o dispositivo bloquear HTTP local em um build, aponte para um endpoint HTTPS acessível. Em produção, utilize HTTPS no endpoint público atrás de um proxy reverso. Restrinja a porta 4000 e o MySQL à rede apropriada.
 
 Se o celular não acessar a API, abra `http://IP_DO_COMPUTADOR:4000/health` no próprio aparelho e confira Wi-Fi, IP e firewall. No Windows, quando necessário, libere a porta da API apenas no perfil de rede privada. Reinicie o Expo após alterar o arquivo `.env`. Nenhuma variável `EXPO_PUBLIC_*` deve conter segredos.
 

@@ -82,3 +82,28 @@ Exemplo de confirmação de entrega:
 ### Troca de horários
 
 A API compara o estado enviado com a agenda atual sob o mesmo bloqueio das outras mutações. Horários adjacentes preservam a janela original e a folga. Horários separados trocam de início, preservando as durações e os demais blocos. O retorno 409 usa `AGENDA_ATUALIZADA` para uma prévia desatualizada, `BLOCO_PROTEGIDO` para atendimento entregue e `TROCA_SEM_ESPACO` quando a configuração final não cabe. Consulte a agenda novamente após uma falha de comunicação ou conflito.
+
+## Gestão e horários fixos
+
+As rotas abaixo exigem JWT. Datas são AAAA-MM-DD e usam São Paulo. Paginação começa em 1. Métodos marcados com **chave** exigem a mesma chave em tentativas após falha de rede.
+
+| Método e rota | Requisição e resposta |
+| --- | --- |
+| GET `/clientes/ranking` | `busca?`, `filtro?` (`com-atraso` ou `sem-atraso`), `pagina?`, `limite?` (até 100). A posição é calculada antes dos filtros. |
+| GET `/clientes/:id/score` | Pontos, componentes, visitas, serviços, dívidas abertas/compensadas, taxa de pontualidade de 0 a 1, denominador, média de dias, versão e corte do cálculo. |
+| GET `/gestao/balanco-semanal?data=` | Semana da data informada, resumo, série diária, detalhes por atendimento e comparação com a semana anterior completa. |
+| GET `/gestao/fechamentos?inicio=&fim=&pagina=` | Metadados das revisões, ordenadas por data e revisão decrescentes. |
+| GET `/gestao/fechamentos/:data/previa` | Resumo, corte, hash, última revisão e indicador de desatualização. |
+| GET `/gestao/fechamentos/:data?pagina=` | Revisões persistidas com resumo completo. |
+| POST `/gestao/fechamentos/:data` **chave** | `{hash, confirmar: true}`. Hash divergente retorna 409. Mesmo conteúdo retorna a última revisão. |
+| GET `/recorrencias` | `busca?`, `estado?`, `pagina?`, `limite?`. |
+| GET `/recorrencias/:id?pagina=` | Série e até 30 ocorrências futuras por página. |
+| GET `/recorrencias/conflitos?data=` | Conflitos abertos na data. |
+| POST `/recorrencias/previa` | `{regra, serieId?}`. Retorna próximos horários, conflitos, impactos, versão e hash. |
+| POST `/recorrencias` **chave** | `{regra, hash, confirmar: true}`. |
+| PATCH `/recorrencias/:id` **chave** | Mesmo corpo da criação mais `versao`. |
+| POST `/recorrencias/:id/pausar`, `/retomar`, `/encerrar` **chave** | `{versao, removerFuturos, confirmar: true}`. |
+| POST `/recorrencias/sincronizar` **chave** | `{data}`. Aceita hoje e até 365 dias de antecedência. Considera também a véspera futura quando o horário passa da meia-noite. |
+| POST `/recorrencias/:id/ocorrencias/resolver` **chave** | `{dataOriginal, acao}`. Ação `associar` exige `atendimentoId`, `remarcar` exige `intervalo` e `pular` dispensa outros campos. |
+
+O objeto `regra` contém `animalId`, `diasSemana` ISO (1 a 7), `horaInicio`, `horaFim` (HH:MM), `inicioLocal`, `fimLocal` opcional, `servicoIds`, `valorPrevisto`, `modalidadeRetirada`, `modalidadeDevolucao` e `observacoes` opcionais. A data final é inclusiva. Hora final anterior à inicial termina no dia seguinte. Agenda e operacional seguem retornando listas nos formatos anteriores e incluem o vínculo `ocorrencia` quando presente.

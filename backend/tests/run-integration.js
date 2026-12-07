@@ -25,10 +25,10 @@ try {
   };
   const executar = (...args) => execFileSync(process.execPath, args, { stdio: 'inherit', env });
   const prisma = fileURLToPath(new URL('../node_modules/prisma/build/index.js', import.meta.url));
-  executar(prisma, 'migrate', 'reset', '--force', '--skip-seed', '--skip-generate');
+  executar(prisma, 'migrate', 'deploy');
   executar('prisma/seed.js');
   executar('prisma/seed.js');
-  executar('--test', 'tests/api.integration.js');
+  executar('--test', '--test-concurrency=1', 'tests/api.integration.js', 'tests/gestao.integration.js');
 } catch (erro) {
   if (!erro.status) console.error(erro.message);
   process.exitCode = erro.status || 1;

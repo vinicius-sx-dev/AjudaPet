@@ -45,16 +45,17 @@ model Cliente {
 }
 
 model Animal {
-  id           Int           @id @default(autoincrement())
+  id           Int                      @id @default(autoincrement())
   clienteId    Int
-  cliente      Cliente       @relation(fields: [clienteId], references: [id], onDelete: Restrict)
+  cliente      Cliente                  @relation(fields: [clienteId], references: [id], onDelete: Restrict)
   nome         String
   porte        String
   raca         String?
-  observacoes  String?       @db.Text
+  observacoes  String?                  @db.Text
   atendimentos Atendimento[]
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  recorrencias RecorrenciaAtendimento[]
+  createdAt    DateTime                 @default(now())
+  updatedAt    DateTime                 @updatedAt
 
   @@index([clienteId])
 }
@@ -64,11 +65,13 @@ model Servico {
   nome         String               @unique
   ativo        Boolean              @default(true)
   atendimentos AtendimentoServico[]
+  recorrencias ServicoRecorrencia[]
   createdAt    DateTime             @default(now())
   updatedAt    DateTime             @updatedAt
 }
 
 model BlocoHorario {
+  automatico   Boolean       @default(false)
   id           Int           @id @default(autoincrement())
   inicio       DateTime
   fim          DateTime
@@ -80,26 +83,28 @@ model BlocoHorario {
 }
 
 model Atendimento {
-  id                  Int                  @id @default(autoincrement())
+  id                  Int                    @id @default(autoincrement())
   blocoHorarioId      Int
-  bloco               BlocoHorario         @relation(fields: [blocoHorarioId], references: [id], onDelete: Restrict)
+  bloco               BlocoHorario           @relation(fields: [blocoHorarioId], references: [id], onDelete: Restrict)
   animalId            Int
-  animal              Animal               @relation(fields: [animalId], references: [id], onDelete: Restrict)
-  valorPrevisto       Decimal              @db.Decimal(12, 2)
-  valorFinal          Decimal?             @db.Decimal(12, 2)
+  animal              Animal                 @relation(fields: [animalId], references: [id], onDelete: Restrict)
+  valorPrevisto       Decimal                @db.Decimal(12, 2)
+  valorFinal          Decimal?               @db.Decimal(12, 2)
   modalidadeRetirada  ModalidadeTransporte
   modalidadeDevolucao ModalidadeTransporte
-  statusOperacional   StatusOperacional    @default(AGUARDANDO)
-  observacoes         String?              @db.Text
+  statusOperacional   StatusOperacional      @default(AGUARDANDO)
+  observacoes         String?                @db.Text
   recebidoEm          DateTime?
   entregueEm          DateTime?
-  createdAt           DateTime             @default(now())
-  updatedAt           DateTime             @updatedAt
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
   servicos            AtendimentoServico[]
   divida              Divida?
+  ocorrencia          OcorrenciaRecorrencia?
 
   @@unique([blocoHorarioId, animalId])
   @@index([animalId, entregueEm])
+  @@index([entregueEm])
   @@index([statusOperacional, recebidoEm])
 }
 
@@ -125,6 +130,8 @@ model Divida {
   ajustes       AjusteFinanceiro[]
   createdAt     DateTime           @default(now())
   updatedAt     DateTime           @updatedAt
+
+  @@index([createdAt])
 }
 
 model Movimentacao {
@@ -143,6 +150,8 @@ model Movimentacao {
   createdAt            DateTime           @default(now())
 
   @@index([clienteId, createdAt])
+  @@index([createdAt])
+  @@index([estornadaEm])
 }
 
 model Abatimento {
@@ -197,6 +206,7 @@ model AjusteFinanceiro {
 
   @@index([dividaId])
   @@index([movimentacaoId])
+  @@index([dividaId, createdAt])
 }
 
 model Operacao {
@@ -204,4 +214,82 @@ model Operacao {
   assinatura String   @db.Char(64)
   resultado  Json
   createdAt  DateTime @default(now())
+}
+
+model FechamentoDiario {
+  id          Int      @id @default(autoincrement())
+  dataLocal   String   @db.Char(10)
+  revisao     Int
+  geradoEm    DateTime
+  corteEm     DateTime
+  resumo      Json
+  hash        String   @db.Char(64)
+  versaoRegra Int
+
+  @@unique([dataLocal, revisao])
+}
+
+enum EstadoRecorrencia {
+  ATIVA
+  PAUSADA
+  ENCERRADA
+}
+
+enum EstadoOcorrencia {
+  PENDENTE
+  GERADA
+  IGNORADA
+  CONFLITO
+}
+
+model RecorrenciaAtendimento {
+  id                  Int                     @id @default(autoincrement())
+  animalId            Int
+  animal              Animal                  @relation(fields: [animalId], references: [id], onDelete: Restrict)
+  diasSemana          Json
+  horaInicio          String                  @db.Char(5)
+  horaFim             String                  @db.Char(5)
+  inicioLocal         String                  @db.Char(10)
+  fimLocal            String?                 @db.Char(10)
+  estado              EstadoRecorrencia       @default(ATIVA)
+  versao              Int                     @default(1)
+  valorPrevisto       Decimal                 @db.Decimal(12, 2)
+  modalidadeRetirada  ModalidadeTransporte
+  modalidadeDevolucao ModalidadeTransporte
+  observacoes         String?                 @db.Text
+  servicos            ServicoRecorrencia[]
+  ocorrencias         OcorrenciaRecorrencia[]
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
+
+  @@index([estado, id])
+  @@index([animalId])
+}
+
+model ServicoRecorrencia {
+  recorrenciaId Int
+  servicoId     Int
+  recorrencia   RecorrenciaAtendimento @relation(fields: [recorrenciaId], references: [id], onDelete: Cascade)
+  servico       Servico                @relation(fields: [servicoId], references: [id], onDelete: Restrict)
+
+  @@id([recorrenciaId, servicoId])
+  @@index([servicoId])
+}
+
+model OcorrenciaRecorrencia {
+  id            Int                    @id @default(autoincrement())
+  recorrenciaId Int
+  recorrencia   RecorrenciaAtendimento @relation(fields: [recorrenciaId], references: [id], onDelete: Restrict)
+  dataOriginal  String                 @db.Char(10)
+  estado        EstadoOcorrencia
+  atendimentoId Int?                   @unique
+  atendimento   Atendimento?           @relation(fields: [atendimentoId], references: [id], onDelete: SetNull)
+  excecao       Boolean                @default(false)
+  motivo        String?
+  versaoSerie   Int
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
+
+  @@unique([recorrenciaId, dataOriginal])
+  @@index([dataOriginal, estado])
 }

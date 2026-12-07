@@ -178,11 +178,16 @@ export async function receber(tx, id) {
   });
 }
 
+const detalhesAgenda = {
+  ...atendimentoDetalhes,
+  ocorrencia: { select: { recorrenciaId: true, dataOriginal: true, excecao: true } }
+};
+
 export function agenda(data) {
   const dia = diaLocal(data);
   return db.blocoHorario.findMany({
     where: sobreposicao(dia.toJSDate(), dia.plus({ days: 1 }).startOf('day').toJSDate()),
-    include: { atendimentos: { include: atendimentoDetalhes, orderBy: { id: 'asc' } } },
+    include: { atendimentos: { include: detalhesAgenda, orderBy: { id: 'asc' } } },
     orderBy: { inicio: 'asc' }
   });
 }
@@ -197,7 +202,7 @@ export function operacional(data) {
   }
   return db.atendimento.findMany({
     where: { OR: filtro },
-    include: { ...atendimentoDetalhes, bloco: true },
+    include: { ...detalhesAgenda, bloco: true },
     orderBy: [{ bloco: { inicio: 'asc' } }, { id: 'asc' }]
   });
 }

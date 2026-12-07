@@ -9,6 +9,11 @@ import { clienteExistente, financeiro, baixarFIFO, finalizar, ajustarDivida, aju
   previaCobranca, prepararCobranca, confirmarCobranca, historicoCobranca } from './financeiro.js';
 import { agenda, operacional, criarBloco, editarBloco, removerBloco, criarAtendimento,
   editarAtendimento, removerAtendimento, receber, trocarBlocos } from './agenda.js';
+import { previaSchema, salvarSchema, editarSchema, estadoSchema, sincronizarSchema, resolverSchema,
+  previaSerie, salvarSerie, mudarEstado, listarSeries, detalheSerie, conflitosData, sincronizarData,
+  resolverOcorrencia } from './recorrencias.js';
+import { ranking } from './score.js';
+import { balanco, previaFechamento, fecharDia, fechamentos } from './relatorios.js';
 import { clientes, perfil, historico } from './cadastros.js';
 import { id, objeto, texto, obs, dinheiro, telefone, intervalo, novoAtendimento, editarAtendimento as editarAtendimentoSchema } from './validacao.js';
 
@@ -28,6 +33,10 @@ const trocaBlocos = objeto({
   adjacentes: z.boolean(),
   blocos: z.tuple([posicaoEsperada, posicaoEsperada]).refine(([a, b]) => a.id !== b.id)
 });
+const pagina = z.coerce.number().int().min(1).max(100000).default(1);
+const limite = z.coerce.number().int().min(1).max(100).default(20);
+const dataLocal = z.iso.date();
+const confirmarFechamento = objeto({ hash: z.string().regex(/^[a-f0-9]{64}$/), confirmar: z.literal(true) });
 const chaveSchema = z.string().regex(/^[a-zA-Z0-9_-]{16,80}$/, 'Informe uma chave de idempotência válida.')
   .transform(chave => chave.toLowerCase());
 
@@ -53,9 +62,9 @@ export function criarApp({ segredo, log = console } = {}) {
     if (!/^[1-9]\d*$/.test(req.params.id)) throw invalido('Identificador inválido.');
     return id.parse(Number(req.params.id));
   };
-  function escrever(metodo, rota, schema, acao, { status = 200, idempotente = false } = {}) {
+  function escrever(metodo, rota, schema, acao, { status = 200, idempotente = false, lerParametro } = {}) {
     app[metodo](rota, async (req, res) => {
-      const registro = req.params.id === undefined ? undefined : parametro(req);
+      const registro = lerParametro ? lerParametro(req) : req.params.id === undefined ? undefined : parametro(req);
       const dados = schema ? schema.parse(req.body) : undefined;
       const operacao = idempotente ? {
         chave: chaveSchema.parse(req.get('Idempotency-Key')),
@@ -106,6 +115,22 @@ export function criarApp({ segredo, log = console } = {}) {
   });
 
   ler('/clientes', req => clientes(db, texto().optional().parse(req.query.busca || undefined)));
+  const snapshot = acao => db.$transaction(acao, { isolationLevel: 'RepeatableRead' });
+  const rankingQuery = objeto({ busca: texto().optional(), filtro: z.enum(['com-atraso', 'sem-atraso']).optional(), pagina, limite });
+  ler('/clientes/ranking', req => snapshot(tx => ranking(tx, rankingQuery.parse(req.query))));
+  ler('/clientes/:id/score', req => snapshot(tx => ranking(tx, { clienteId: parametro(req) })));
+
+  ler('/gestao/balanco-semanal', req => snapshot(tx => balanco(tx, dataLocal.optional().parse(req.query.data))));
+  const dataParametro = req => dataLocal.parse(req.params.data);
+  const filtroFechamentos = objeto({ inicio: dataLocal.optional(), fim: dataLocal.optional(), pagina });
+  ler('/gestao/fechamentos', req => snapshot(tx => fechamentos(tx, filtroFechamentos.parse(req.query))));
+  ler('/gestao/fechamentos/:data/previa', req => snapshot(tx => previaFechamento(tx, dataParametro(req))));
+  ler('/gestao/fechamentos/:data', req => snapshot(tx =>
+    fechamentos(tx, { pagina: pagina.parse(req.query.pagina) }, dataParametro(req))));
+  escrever('post', '/gestao/fechamentos/:data', confirmarFechamento, fecharDia, {
+    idempotente: true, lerParametro: dataParametro
+  });
+
   ler('/clientes/:id', req => perfil(db, parametro(req)));
   ler('/clientes/:id/animais', async req => (await perfil(db, parametro(req))).animais);
   ler('/animais/:id', async req => {
@@ -127,15 +152,50 @@ export function criarApp({ segredo, log = console } = {}) {
   escrever('post', '/servicos', servicoSchema, (tx, _, data) => tx.servico.create({ data }), { status: 201 });
   escrever('patch', '/servicos/:id', servicoSchema.partial(), (tx, id, data) => tx.servico.update({ where: { id }, data }));
 
+  const filtroSeries = objeto({ pagina, limite, busca: texto().optional(),
+    estado: z.enum(['ATIVA', 'PAUSADA', 'ENCERRADA']).optional() });
+  ler('/recorrencias', req => snapshot(tx => listarSeries(tx, filtroSeries.parse(req.query))));
+  ler('/recorrencias/conflitos', req => snapshot(tx => conflitosData(tx, dataLocal.parse(req.query.data))));
+  ler('/recorrencias/:id', req => snapshot(tx => detalheSerie(tx, parametro(req), pagina.parse(req.query.pagina))));
+  app.post('/recorrencias/previa', async (req, res) => {
+    const dados = previaSchema.parse(req.body);
+    enviar(res, await snapshot(tx => previaSerie(tx, dados)));
+  });
+  escrever('post', '/recorrencias', salvarSchema, salvarSerie, { idempotente: true, status: 201 });
+  escrever('patch', '/recorrencias/:id', editarSchema, salvarSerie, { idempotente: true });
+  escrever('post', '/recorrencias/sincronizar', sincronizarSchema, (tx, _, dados) => sincronizarData(tx, dados.data), { idempotente: true });
+  for (const [acao, estado] of [['pausar', 'PAUSADA'], ['retomar', 'ATIVA'], ['encerrar', 'ENCERRADA']]) {
+    escrever('post', `/recorrencias/:id/${acao}`, estadoSchema, (tx, id, dados) => mudarEstado(tx, id, dados, estado), { idempotente: true });
+  }
+  escrever('post', '/recorrencias/:id/ocorrencias/resolver', resolverSchema, resolverOcorrencia, { idempotente: true });
+
+  const excecoes = (tx, filtro, removida = false) => tx.ocorrenciaRecorrencia.updateMany({
+    where: { atendimento: filtro }, data: { excecao: true, ...(removida && { estado: 'IGNORADA' }) }
+  });
   ler('/agenda', req => agenda(req.query.data));
   ler('/operacional', req => operacional(req.query.data));
   escrever('post', '/agenda/blocos', intervalo, (tx, _, dados) => criarBloco(tx, dados), { status: 201 });
-  escrever('post', '/agenda/blocos/troca', trocaBlocos, (tx, _, dados) => trocarBlocos(tx, dados));
-  escrever('patch', '/agenda/blocos/:id', z.union([intervalo, moverBloco]), editarBloco);
+  escrever('post', '/agenda/blocos/troca', trocaBlocos, async (tx, _, dados) => {
+    const resultado = await trocarBlocos(tx, dados);
+    await excecoes(tx, { blocoHorarioId: { in: resultado.map(b => b.id) } });
+    return resultado;
+  });
+  escrever('patch', '/agenda/blocos/:id', z.union([intervalo, moverBloco]), async (tx, id, dados) => {
+    const bloco = await editarBloco(tx, id, dados);
+    await excecoes(tx, { blocoHorarioId: id });
+    return bloco;
+  });
   escrever('delete', '/agenda/blocos/:id', null, removerBloco, { status: 204 });
   escrever('post', '/atendimentos', novoAtendimento, (tx, _, dados) => criarAtendimento(tx, dados), { status: 201, idempotente: true });
-  escrever('patch', '/atendimentos/:id', editarAtendimentoSchema, editarAtendimento);
-  escrever('delete', '/atendimentos/:id', null, removerAtendimento, { status: 204 });
+  escrever('patch', '/atendimentos/:id', editarAtendimentoSchema, async (tx, id, dados) => {
+    const visita = await editarAtendimento(tx, id, dados);
+    if (Object.keys(dados).length) await excecoes(tx, { id });
+    return visita;
+  });
+  escrever('delete', '/atendimentos/:id', null, async (tx, id) => {
+    await excecoes(tx, { id }, true);
+    return removerAtendimento(tx, id);
+  }, { status: 204 });
   escrever('patch', '/atendimentos/:id/status', objeto({ status: z.literal('RECEBIDO') }), receber);
   escrever('post', '/atendimentos/:id/finalizar', fimAtendimento, finalizar, { idempotente: true });
 

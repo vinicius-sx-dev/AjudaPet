@@ -18,6 +18,12 @@ enum ModalidadeTransporte {
   PROPRIETARIO
 }
 
+enum EspecieAnimal {
+  CAO
+  GATO
+  OUTRO
+}
+
 enum TipoMovimentacao {
   PAGAMENTO
   COMPENSACAO
@@ -45,6 +51,7 @@ model Cliente {
 }
 
 model Animal {
+  especie      EspecieAnimal?
   id           Int                      @id @default(autoincrement())
   clienteId    Int
   cliente      Cliente                  @relation(fields: [clienteId], references: [id], onDelete: Restrict)
@@ -292,4 +299,12 @@ model OcorrenciaRecorrencia {
 
   @@unique([recorrenciaId, dataOriginal])
   @@index([dataOriginal, estado])
+}
+
+model UsoGoogleMaps {
+  mes     String @db.Char(7)
+  servico String @db.VarChar(16)
+  total   Int
+
+  @@id([mes, servico])
 }

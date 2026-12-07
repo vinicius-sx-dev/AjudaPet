@@ -12,13 +12,15 @@ import { agenda, operacional, criarBloco, editarBloco, removerBloco, criarAtendi
 import { previaSchema, salvarSchema, editarSchema, estadoSchema, sincronizarSchema, resolverSchema,
   previaSerie, salvarSerie, mudarEstado, listarSeries, detalheSerie, conflitosData, sincronizarData,
   resolverOcorrencia } from './recorrencias.js';
+import { criarGoogleMaps } from './googleMaps.js';
+import { calcularSchema, tipoRota, idsSituacao, situacaoRota, reservarUsoGoogle, prepararRota, calcularRota, transportesDoDia } from './rotas.js';
 import { ranking } from './score.js';
 import { balanco, previaFechamento, fecharDia, fechamentos } from './relatorios.js';
 import { clientes, perfil, historico } from './cadastros.js';
 import { id, objeto, texto, obs, dinheiro, telefone, intervalo, novoAtendimento, editarAtendimento as editarAtendimentoSchema } from './validacao.js';
 
 const clienteSchema = objeto({ nome: texto(), telefone, endereco: texto(500), observacoes: obs });
-const animalSchema = objeto({ nome: texto(), porte: texto(60), raca: texto().nullable().optional(), observacoes: obs });
+const animalSchema = objeto({ nome: texto(), porte: texto(60), raca: texto().nullable().optional(), especie: z.enum(['CAO', 'GATO', 'OUTRO']).nullable().optional(), observacoes: obs });
 const servicoSchema = objeto({ nome: texto(), ativo: z.boolean().optional() });
 const ajuste = objeto({ valor: dinheiro, motivo: texto(500) });
 const movimento = objeto({ valor: dinheiro, observacoes: obs });
@@ -40,7 +42,7 @@ const confirmarFechamento = objeto({ hash: z.string().regex(/^[a-f0-9]{64}$/), c
 const chaveSchema = z.string().regex(/^[a-zA-Z0-9_-]{16,80}$/, 'Informe uma chave de idempotência válida.')
   .transform(chave => chave.toLowerCase());
 
-export function criarApp({ segredo, log = console } = {}) {
+export function criarApp({ segredo, log = console, googleMaps = criarGoogleMaps({ reservar: reservarUsoGoogle }) } = {}) {
   if (!segredo || Buffer.byteLength(segredo) < 32) throw new Error('JWT_SECRET requer pelo menos 32 bytes.');
   const app = express();
   app.disable('x-powered-by');
@@ -120,6 +122,13 @@ export function criarApp({ segredo, log = console } = {}) {
   ler('/clientes/ranking', req => snapshot(tx => ranking(tx, rankingQuery.parse(req.query))));
   ler('/clientes/:id/score', req => snapshot(tx => ranking(tx, { clienteId: parametro(req) })));
 
+  const filtroRota = objeto({ tipo: tipoRota, blocoId: z.coerce.number().pipe(id).optional() });
+  ler('/rotas/preparacao', req => snapshot(tx => prepararRota(tx, filtroRota.parse(req.query), googleMaps)));
+  ler('/rotas/situacao', req => situacaoRota(db, idsSituacao.parse(req.query.ids)));
+  app.post('/rotas/calcular', async (req, res) => {
+    enviar(res, await calcularRota(calcularSchema.parse(req.body), googleMaps));
+  });
+  ler('/gestao/transportes/:data', req => snapshot(tx => transportesDoDia(tx, dataLocal.parse(req.params.data))));
   ler('/gestao/balanco-semanal', req => snapshot(tx => balanco(tx, dataLocal.optional().parse(req.query.data))));
   const dataParametro = req => dataLocal.parse(req.params.data);
   const filtroFechamentos = objeto({ inicio: dataLocal.optional(), fim: dataLocal.optional(), pagina });

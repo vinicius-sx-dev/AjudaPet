@@ -28,7 +28,7 @@ try {
   executar(prisma, 'migrate', 'deploy');
   executar('prisma/seed.js');
   executar('prisma/seed.js');
-  executar('--test', '--test-concurrency=1', 'tests/api.integration.js', 'tests/gestao.integration.js');
+  executar('--test', '--test-concurrency=1', 'tests/api.integration.js', 'tests/gestao.integration.js', 'tests/rotas.integration.js');
 } catch (erro) {
   if (!erro.status) console.error(erro.message);
   process.exitCode = erro.status || 1;

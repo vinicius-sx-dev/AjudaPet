@@ -119,3 +119,10 @@ A segunda execução completa de integração corrigiu duas fixtures históricas
 3. Abra Fechar o dia antes das 18h30 e visualize a prévia. Verifique que sair da tela preserva o histórico. Volte, confirme, altere um dado e confirme uma nova revisão.
 4. Crie uma série em múltiplos dias sobre um bloco exato e um horário parcialmente ocupado. Resolva o conflito, mova uma ocorrência e edite a série. Confira que a alteração individual foi preservada.
 5. Simule sessão expirada, perda de conexão e retorno do WhatsApp. Confirme o rascunho apenas após o envio no WhatsApp.
+
+## Rotas pelo Google Maps
+
+- Backend: `npm test` passou com 60 testes. Casos novos cobrem endereço parcial/ambíguo, endereço alternativo, ordem do Google, enquadramento e limites.
+- MySQL 8.4.11: `npm run test:integration` passou com 28 grupos. A integração exercitou autenticação, quatro migrações, bloco atual, seleção de pets, confirmação operacional, resumo e contador concorrente. Respostas externas do Google foram controladas nos testes.
+- Mobile: `npm test` passou com 55 testes. Os novos testes verificaram seleção de casas, correção de endereço, minimização, finalização explícita e ícones por espécie. `EXPO_OFFLINE=1 npx expo export --platform all` empacotou Android e iOS.
+- A renderização do mapa do Google, o GPS e o retorno da navegação externa em aparelho ainda precisam do teste descrito em [Rotas](ROTAS.md), com chave habilitada e dispositivo.

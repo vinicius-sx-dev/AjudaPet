@@ -107,3 +107,17 @@ As rotas abaixo exigem JWT. Datas são AAAA-MM-DD e usam São Paulo. Paginação
 | POST `/recorrencias/:id/ocorrencias/resolver` **chave** | `{dataOriginal, acao}`. Ação `associar` exige `atendimentoId`, `remarcar` exige `intervalo` e `pular` dispensa outros campos. |
 
 O objeto `regra` contém `animalId`, `diasSemana` ISO (1 a 7), `horaInicio`, `horaFim` (HH:MM), `inicioLocal`, `fimLocal` opcional, `servicoIds`, `valorPrevisto`, `modalidadeRetirada`, `modalidadeDevolucao` e `observacoes` opcionais. A data final é inclusiva. Hora final anterior à inicial termina no dia seguinte. Agenda e operacional seguem retornando listas nos formatos anteriores e incluem o vínculo `ocorrencia` quando presente.
+
+## Transporte pelo petshop
+
+Todas as rotas exigem JWT. O cálculo envia endereços selecionados e coordenadas de partida ao Google. O resultado mantém os dados do mapa apenas durante a rota na memória do aplicativo.
+
+| Método e rota | Corpo e resultado |
+| --- | --- |
+| GET `/rotas/preparacao?tipo=retirada&blocoId=` | Blocos de hoje com retiradas, bloco atual selecionado se elegível e paradas agrupadas por cliente. `blocoId` é opcional na consulta. |
+| GET `/rotas/preparacao?tipo=entrega` | Clientes com pets recebidos e modalidade de devolução PETSHOP, inclusive de outros blocos ou dias. |
+| POST `/rotas/calcular` | `{tipo, blocoId?, origem?, clientes:[{id, endereco?}]}`. Partida e endereço alternativo aceitam texto ou objeto `{lat,lng}`. Na retirada, `blocoId` é obrigatório. São aceitas até 12 casas/250 pets. A resposta traz paradas ordenadas, destino final, distância, duração e mapa PNG em base64, ou uma lista `indisponiveis` e possíveis erros na origem/base. Uma falha de imagem mantém a sequência e retorna `mapaErro`. |
+| GET `/rotas/situacao?ids=1,2` | Estado operacional, modalidades e valor previsto dos atendimentos informados. |
+| GET `/gestao/transportes/:data` | Clientes e pets retirados, entregues e pendentes ao corte comercial. Atualiza com os registros do Operacional. |
+
+`especie` no cadastro de animal aceita `CAO`, `GATO`, `OUTRO` ou `null`. Cadastros anteriores preservam seus dados e usam o marcador genérico até receberem a espécie.

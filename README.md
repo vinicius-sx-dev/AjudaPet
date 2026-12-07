@@ -2,7 +2,7 @@
 
 Aplicativo administrativo para um petshop. Organize a agenda por blocos, acompanhe a retirada e a devolução dos animais, registre recebimentos e compensações e prepare cobranças individuais pelo WhatsApp.
 
-A aba Gestão reúne balanço semanal, fechamentos diários, ranking e horários fixos. Consulte [as regras da expansão](docs/POS_MVP_V1.md).
+A aba Gestão reúne balanço semanal, fechamentos diários, ranking e horários fixos. Consulte [as regras da expansão](docs/POS_MVP_V1.md) e [a configuração das rotas de retirada e entrega](docs/ROTAS.md).
 
 ## Requisitos
 
@@ -15,7 +15,7 @@ A aba Gestão reúne balanço semanal, fechamentos diários, ranking e horários
 ```powershell
 git clone https://github.com/vinicius-sx-dev/AjudaPet.git
 cd AjudaPet
-git switch feat/gestao-pos-mvp-v1
+git switch feat/rotas-google-maps
 ```
 
 ## 2. Preparar o MySQL

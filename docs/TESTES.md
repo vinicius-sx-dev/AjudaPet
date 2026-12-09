@@ -126,3 +126,13 @@ A segunda execução completa de integração corrigiu duas fixtures históricas
 - MySQL 8.4.11: `npm run test:integration` passou com 28 grupos. A integração exercitou autenticação, quatro migrações, bloco atual, seleção de pets, confirmação operacional, resumo e contador concorrente. Respostas externas do Google foram controladas nos testes.
 - Mobile: `npm test` passou com 55 testes. Os novos testes verificaram seleção de casas, correção de endereço, minimização, finalização explícita e ícones por espécie. `EXPO_OFFLINE=1 npx expo export --platform all` empacotou Android e iOS.
 - A renderização do mapa do Google, o GPS e o retorno da navegação externa em aparelho ainda precisam do teste descrito em [Rotas](ROTAS.md), com chave habilitada e dispositivo.
+
+## Correções V2.1
+
+- Rode `npm ci` no backend e mobile. No backend, rode `npx prisma validate`, `npx prisma generate`, `npm test` e `npm run test:integration`. Configure `TEST_DATABASE_URL` em MySQL local com nome terminando em `_test`, distinto de `DATABASE_URL`. A suíte usa fixtures e força push e chave Google real desativados.
+- No mobile, rode `npm test`, `npx expo install --check`, `npx expo-doctor` e `npx expo config`. Rode `npx expo prebuild --clean --no-install --platform android` em cópias separadas com e sem chave. Para a verificação nativa, compile `:app:assembleDebug` e siga [Rotas](ROTAS.md).
+- Para medir, aplique as migrations em três bancos vazios locais `ajudapet_bench_1000_test`, `ajudapet_bench_10000_test` e `ajudapet_bench_50000_test`. Rode `node scripts/benchmark-v2-1.js fixture N` uma vez em cada banco. Rode `node --expose-gc scripts/benchmark-v2-1.js medir N /caminho/da/v2/backend/src` e repita omitindo o último argumento para a V2.1. Execute em processos separados sobre as mesmas fixtures.
+- `node scripts/benchmark-rotas-v2-1.js [caminho/src]` mede a rota integrada com 1, 3 e 12 paradas e latências fixas simuladas.
+- A mudança de rota usa o JSON existente. `npx prisma migrate deploy` continua aplicando as migrations versionadas da V2. Em homologação, verifique backup e ensaie a volta do binário anterior num banco clonado. A V2 não interpreta o progresso novo e limita o modo alternativo. Valide planos em andamento antes de reverter a aplicação.
+
+[Auditoria V2.1](AUDITORIA_V2_1.md)

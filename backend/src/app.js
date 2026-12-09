@@ -1,7 +1,7 @@
 import { registrarDispositivo } from './push.js';
-import { assinarPlano, encerrarRota, iniciarRota, mudarParada, rotaAtiva, rotaPorId } from './rotaPersistente.js';
-import { enderecoPetshop, obterPetshop, salvarPetshop, textoEndereco, validarPetshop } from './petshop.js';
-import { relatorio } from './inadimplencia.js';
+import { assinarPlano, encerrarRota, iniciarRota, mudarParada, mudarProgresso, pendenciasRota, enderecosAlterados, rotaAtiva, rotaPorId } from './rotaPersistente.js';
+import { enderecoPetshop, obterPetshop, naArea, salvarPetshop, textoEndereco, validarPetshop } from './petshop.js';
+import { relatorio, historicoRelatorios } from './inadimplencia.js';
 import { dataBanco, dataCivil, politicaVencimento } from './vencimento.js';
 import express from 'express';
 import bcrypt from 'bcrypt';
@@ -9,7 +9,7 @@ import jwt from 'jsonwebtoken';
 import { rateLimit } from 'express-rate-limit';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { db, Erro, mutacao, serializar, ausente, conflito, invalido } from './db.js';
+import { db, Erro, mutacao, snapshot, serializar, ausente, conflito, invalido } from './db.js';
 import { clienteExistente, financeiro, baixarFIFO, finalizar, ajustarDivida, ajustarMovimento,
   previaCobranca, prepararCobranca, confirmarCobranca, historicoCobranca } from './financeiro.js';
 import { agenda, operacional, criarBloco, editarBloco, removerBloco, criarAtendimento,
@@ -18,7 +18,7 @@ import { previaSchema, salvarSchema, editarSchema, estadoSchema, sincronizarSche
   previaSerie, salvarSerie, mudarEstado, listarSeries, detalheSerie, conflitosData, sincronizarData,
   resolverOcorrencia } from './recorrencias.js';
 import { criarGoogleMaps } from './googleMaps.js';
-import { calcularSchema, tipoRota, idsSituacao, situacaoRota, reservarUsoGoogle, prepararRota, calcularRota, transportesDoDia } from './rotas.js';
+import { calcularSchema, tipoRota, ponto, idsSituacao, situacaoRota, reservarUsoGoogle, prepararRota, calcularRota, transportesDoDia } from './rotas.js';
 import { ranking } from './score.js';
 import { balanco, previaFechamento, fecharDia, fechamentos } from './relatorios.js';
 import { clientes, perfil, historico } from './cadastros.js';
@@ -47,7 +47,8 @@ const confirmarFechamento = objeto({ hash: z.string().regex(/^[a-f0-9]{64}$/), c
 const chaveSchema = z.string().regex(/^[a-zA-Z0-9_-]{16,80}$/, 'Informe uma chave de idempotência válida.')
   .transform(chave => chave.toLowerCase());
 
-export function criarApp({ segredo, log = console, googleMaps = criarGoogleMaps({ reservar: reservarUsoGoogle }) } = {}) {
+export function criarApp({ segredo, log = console, prazoRotasMs = 45000,
+  googleMaps = criarGoogleMaps({ reservar: reservarUsoGoogle }) } = {}) {
   if (!segredo || Buffer.byteLength(segredo) < 32) throw new Error('JWT_SECRET requer pelo menos 32 bytes.');
   const app = express();
   app.disable('x-powered-by');
@@ -122,7 +123,6 @@ export function criarApp({ segredo, log = console, googleMaps = criarGoogleMaps(
   });
 
   ler('/clientes', req => clientes(db, texto().optional().parse(req.query.busca || undefined)));
-  const snapshot = acao => db.$transaction(acao, { isolationLevel: 'RepeatableRead' });
   const rankingQuery = objeto({ busca: texto().optional(), filtro: z.enum(['com-atraso', 'sem-atraso']).optional(), pagina, limite });
   ler('/clientes/ranking', req => snapshot(tx => ranking(tx, rankingQuery.parse(req.query))));
   ler('/clientes/:id/score', req => snapshot(tx => ranking(tx, { clienteId: parametro(req) })));
@@ -143,27 +143,136 @@ export function criarApp({ segredo, log = console, googleMaps = criarGoogleMaps(
   const navegacao = process.env.MAPS_NATIVE_NAVIGATION_ENABLED === '1';
   const filtroRota = objeto({ tipo: tipoRota, blocoId: z.coerce.number().pipe(id).optional() });
   ler('/rotas/preparacao', async req => {
-    const mapas = mapasDaBase(await obterPetshop());
-    return { ...await snapshot(tx => prepararRota(tx, filtroRota.parse(req.query), mapas)), navegacao };
+    const base = await obterPetshop();
+    const mapas = mapasDaBase(base);
+    return { ...await snapshot(tx => prepararRota(tx, filtroRota.parse(req.query), mapas)),
+      navegacao, baseConfirmada: Boolean(base) };
   });
   ler('/rotas/situacao', req => situacaoRota(db, idsSituacao.parse(req.query.ids)));
-  app.post('/rotas/calcular', async (req, res) => {
+  const limiteRotas = rateLimit({ windowMs: 60000, limit: 10, keyGenerator: () => 'administrador:1',
+    handler: (req, res, next) => next(new Erro(429, 'MAPAS_LIMITE', 'Aguarde um minuto antes de calcular outra rota.'))
+  });
+  let calculos = 0;
+  async function calcularComPrazo(req, res, executar) {
+    if (calculos >= 2) throw new Erro(429, 'MAPAS_OCUPADO', 'Já há cálculos em andamento. Tente novamente em instantes.');
+    const controle = new AbortController();
+    const timeout = new Erro(504, 'MAPAS_TIMEOUT', 'O cálculo demorou demais. Tente novamente.');
+    const desconectou = () => { if (!res.writableEnded) controle.abort(); };
+    res.on('close', desconectou);
+    const timer = setTimeout(() => controle.abort(timeout), prazoRotasMs);
+    const inicio = performance.now();
+    const etapas = {};
+    const monitorado = { ...googleMaps };
+    for (const nome of ['geocodificar', 'geocodificarCoordenadas', 'rota', 'mapa']) {
+      if (!googleMaps[nome]) continue;
+      monitorado[nome] = async (...args) => {
+        const etapa = etapas[nome] ??= { chamadas: 0, duracaoMs: 0 };
+        const inicio = performance.now();
+        etapa.chamadas++;
+        try { return await googleMaps[nome](...args); }
+        finally { etapa.duracaoMs += Math.round(performance.now() - inicio); }
+      };
+    }
+    calculos++;
+    try {
+      const resultado = await executar(controle.signal, monitorado);
+      controle.signal.throwIfAborted();
+      enviar(res, resultado);
+    } catch (erro) {
+      if (!res.destroyed) throw erro;
+    } finally {
+      calculos--;
+      controle.abort();
+      clearTimeout(timer);
+      res.off('close', desconectou);
+      log.info({ requestId: req.requestId, evento: 'calculo_rota', etapas, duracaoMs: Math.round(performance.now() - inicio) });
+    }
+  }
+  app.post('/rotas/calcular', limiteRotas, (req, res) => calcularComPrazo(req, res, async (signal, provider) => {
     const { integrada, ...entrada } = objeto({ integrada: z.boolean().optional() }).passthrough().parse(req.body);
     const dados = calcularSchema.parse(entrada);
-    if (integrada && !navegacao) throw new Erro(503, 'NAVEGACAO_DESATIVADA', 'A navegação integrada está indisponível. Use o Operacional.');
     const configuracao = await obterPetshop();
-    if (integrada && !configuracao) throw invalido('Confirme o endereço do petshop nas configurações.');
-    const resultado = await calcularRota(dados, mapasDaBase(configuracao), undefined, configuracao, integrada);
-    if (integrada && resultado.paradas) resultado.planoToken = assinarPlano(segredo, dados, resultado, configuracao.revisao);
-    enviar(res, resultado);
+    if (!configuracao) throw invalido('Confirme o endereço do petshop nas configurações.');
+    const resultado = await calcularRota(dados, { ...provider, base: textoEndereco(configuracao.endereco) }, undefined, configuracao,
+      Boolean(integrada && navegacao), signal);
+    if (resultado.paradas) resultado.planoToken = assinarPlano(segredo, dados, resultado, configuracao.revisao, textoEndereco(configuracao.endereco));
+    return { ...resultado, modoNavegacao: integrada && navegacao ? 'integrada' : 'externa' };
+  }));
+  async function apresentarRota(rota, tx = db) {
+    if (!rota) return rota;
+    const base = await tx.configuracaoPetshop.findUnique({ where: { id: 1 } });
+    const baseValida = Boolean(base && base.revisao === rota.plano.revisaoBase);
+    const enderecosInvalidos = rota.status === 'ATIVA'
+      ? await enderecosAlterados(tx, await pendenciasRota(tx, rota)) : [];
+    const podeNavegar = baseValida && !enderecosInvalidos.length;
+    return { ...rota, baseValida, enderecosInvalidos, modoNavegacao: podeNavegar ? navegacao ? 'integrada' : 'externa' : 'lista',
+      plano: { ...rota.plano, ...(baseValida && { enderecoBase: textoEndereco(base.endereco) }) } };
+  }
+  ler('/rotas/ativa', () => snapshot(async tx => apresentarRota(await rotaAtiva(tx), tx)));
+  ler('/rotas/:id', req => snapshot(async tx => apresentarRota(await rotaPorId(tx, parametro(req)), tx)));
+  escrever('post', '/rotas', objeto({ planoToken: texto(31000) }), async (tx, id, dados) =>
+    apresentarRota(await iniciarRota(segredo)(tx, id, dados), tx), { status: 201, idempotente: true });
+  const acaoTrajeto = reotimizar => (req, res) => calcularComPrazo(req, res, async (signal, provider) => {
+    if (!reotimizar && !navegacao) throw new Erro(503, 'NAVEGACAO_DESATIVADA', 'Use o Google Maps externo ou a lista de paradas.');
+    const { revisao, origem } = objeto({ revisao: id, origem: ponto }).parse(req.body);
+    const rotaId = parametro(req);
+    const { rota, paradas } = await snapshot(async tx => {
+      const rota = await rotaPorId(tx, rotaId);
+      if (rota.status !== 'ATIVA' || rota.revisao !== revisao) throw conflito('A rota mudou. Atualize as paradas.');
+      const paradas = await pendenciasRota(tx, rota);
+      if ((await enderecosAlterados(tx, paradas)).length) throw conflito('Um endereço mudou. Confira as paradas antes de recalcular.');
+      return { rota, paradas };
+    });
+    if (reotimizar && (paradas.length < 2 || paradas[0].id === rota.plano.progresso?.paradaId)) {
+      throw conflito('Conclua a parada em atendimento e mantenha pelo menos duas paradas pendentes para reotimizar.');
+    }
+    const configuracao = await obterPetshop();
+    if (!configuracao || configuracao.revisao !== rota.plano.revisaoBase) throw conflito('A base mudou. Planeje outra rota.');
+    const [base, partida] = await Promise.all([
+      provider.geocodificar(textoEndereco(configuracao.endereco), signal),
+      provider.geocodificarCoordenadas(origem, signal)
+    ]);
+    if (base?.placeId !== configuracao.placeId || !naArea(partida, base, configuracao.endereco)) {
+      throw invalido('A localização atual precisa estar na área de atendimento confirmada.');
+    }
+    const trajeto = await provider.rota(partida, rota.plano.destino, paradas.map(item => item.ponto),
+      { validarTrechos: true, otimizar: reotimizar, signal });
+    const ids = paradas.map(p => p.id);
+    const verificarAtual = async tx => {
+      const atual = await rotaPorId(tx, rotaId);
+      const baseAtual = await tx.configuracaoPetshop.findUnique({ where: { id: 1 } });
+      if (atual.status !== 'ATIVA' || atual.revisao !== revisao || baseAtual?.revisao !== configuracao.revisao) {
+        throw conflito('A rota mudou. Atualize as paradas.');
+      }
+      const pendentes = await pendenciasRota(tx, atual);
+      if (ids.join(',') !== pendentes.map(p => p.id).join(',')) throw conflito('A rota mudou. Atualize as paradas.');
+      if ((await enderecosAlterados(tx, pendentes)).length) throw conflito('Um endereço mudou. Confira as paradas antes de recalcular.');
+      return atual;
+    };
+    if (!reotimizar) {
+      await snapshot(verificarAtual);
+      return { ...trajeto, revisao, paradas: ids, calculadaEm: Date.now() };
+    }
+    signal.throwIfAborted();
+    return mutacao(async tx => {
+      signal.throwIfAborted();
+      const atual = await verificarAtual(tx);
+      const ordem = trajeto.ordem.map(i => paradas[i]);
+      const pendentes = new Set(ids);
+      let indice = 0;
+      const plano = { ...atual.plano, versaoPlano: 2, paradas: atual.plano.paradas.map(parada =>
+        pendentes.has(parada.id) ? ordem[indice++] : parada) };
+      const registro = await tx.rotaTransporte.update({ where: { id: rotaId }, data: { plano, revisao: { increment: 1 } } });
+      return { ...trajeto, registro: await apresentarRota(registro, tx), paradas: ordem.map(p => p.id), calculadaEm: Date.now() };
+    });
   });
-  ler('/rotas/ativa', () => rotaAtiva());
-  ler('/rotas/:id', req => rotaPorId(db, parametro(req)));
-  escrever('post', '/rotas', objeto({ planoToken: texto(31000) }), (tx, id, dados) => {
-    if (!navegacao) throw new Erro(503, 'NAVEGACAO_DESATIVADA', 'A navegação integrada está indisponível.');
-    return iniciarRota(segredo)(tx, id, dados);
-  }, { status: 201, idempotente: true });
-  escrever('patch', '/rotas/:id/paradas/:parada', objeto({ revisao: id, pulada: z.boolean() }), mudarParada, {
+  app.post('/rotas/:id/trajeto', limiteRotas, acaoTrajeto(false));
+  app.post('/rotas/:id/reotimizar', limiteRotas, acaoTrajeto(true));
+  escrever('patch', '/rotas/:id/progresso', objeto({
+    revisao: id, paradaId: id.nullable(), acao: z.enum(['chegar', 'continuar'])
+  }), async (tx, id, dados) => apresentarRota(await mudarProgresso(tx, id, dados), tx));
+  escrever('patch', '/rotas/:id/paradas/:parada', objeto({ revisao: id, pulada: z.boolean() }),
+    async (tx, ids, dados) => apresentarRota(await mudarParada(tx, ids, dados), tx), {
     lerParametro: req => ({ rota: parametro(req), parada: id.parse(Number(req.params.parada)) })
   });
   escrever('post', '/rotas/:id/finalizar', undefined, encerrarRota('CONCLUIDA'));
@@ -175,14 +284,23 @@ export function criarApp({ segredo, log = console, googleMaps = criarGoogleMaps(
     faixa: z.enum(['1-6', '7-14', '15-30', '31+']).optional(),
     ordem: z.enum(['saldo', 'atraso']).optional(), busca: texto().optional(), pagina, limite
   });
-  ler('/gestao/inadimplencia', req => relatorio(db, filtroInadimplencia.parse(req.query)));
-  ler('/gestao/inadimplencia/clientes/:id', req => relatorio(db, { ...filtroInadimplencia.parse(req.query), clienteId: parametro(req) }));
-  ler('/gestao/inadimplencia/relatorios', req => db.relatorioInadimplencia.findMany({
-    orderBy: { dataLocal: 'desc' }, skip: (pagina.parse(req.query.pagina) - 1) * 20, take: 20
-  }));
+  ler('/gestao/inadimplencia', req => snapshot(tx => relatorio(tx, filtroInadimplencia.parse(req.query))));
+  ler('/gestao/inadimplencia/clientes/:id', req => snapshot(tx =>
+    relatorio(tx, { ...filtroInadimplencia.parse(req.query), clienteId: parametro(req) })));
+  const cursorRelatorio = objeto({ data: dataLocal, versao: texto(32) });
+  ler('/gestao/inadimplencia/relatorios', req => {
+    if (req.query.formato !== 'cursor') return db.relatorioInadimplencia.findMany({
+      orderBy: [{ dataLocal: 'desc' }, { versaoPolitica: 'desc' }],
+      skip: (pagina.parse(req.query.pagina) - 1) * 20, take: 20
+    });
+    const cursor = req.query.antes === undefined ? undefined : cursorRelatorio.parse({
+      data: req.query.antes, versao: req.query.versao
+    });
+    return historicoRelatorios(db, limite.parse(req.query.limite), cursor);
+  });
   ler('/gestao/inadimplencia/relatorios/:data', async req => {
     const registro = await db.relatorioInadimplencia.findUnique({ where: { dataLocal_versaoPolitica: {
-      dataLocal: dataBanco(dataLocal.parse(req.params.data)), versaoPolitica: politicaVencimento
+      dataLocal: dataBanco(dataLocal.parse(req.params.data)), versaoPolitica: texto(32).default(politicaVencimento).parse(req.query.versao)
     } } });
     if (!registro) throw ausente('Relatório diário não encontrado.');
     return registro;
@@ -329,6 +447,7 @@ export function criarApp({ segredo, log = console, googleMaps = criarGoogleMaps(
       resposta.detalhes = { campo: item.path.at(-1), tipo: item.code };
     } else if (erro.type === 'entity.parse.failed') resposta = new Erro(400, 'JSON_INVALIDO', 'O corpo deve ser JSON válido.');
     else if (erro.type === 'entity.too.large') resposta = new Erro(413, 'CORPO_GRANDE', 'O corpo excede o tamanho permitido.');
+    else if (['P2024', 'P2028'].includes(erro.code)) resposta = new Erro(503, 'BANCO_OCUPADO', 'A consulta demorou demais. Tente novamente.');
     else if (erro.code === 'P2025') resposta = ausente();
     else if (erro.code === 'P2002' || erro.code === 'P2003') resposta = conflito('Já existe um registro correspondente ou o vínculo impede a operação.');
     if (!(resposta instanceof Erro)) {

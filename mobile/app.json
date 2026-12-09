@@ -14,8 +14,8 @@
       ],
       "expo-status-bar",
       "expo-audio",
-      "expo-build-properties",
-      "@googlemaps/react-native-navigation-sdk"
+      ["expo-build-properties", { "android": { "minSdkVersion": 24 }, "ios": { "deploymentTarget": "17.0" } }],
+      "./withNavigation"
     ],
     "android": {
       "package": "com.ajudapet.app",

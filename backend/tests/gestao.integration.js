@@ -249,3 +249,71 @@ test('NT V2 outbox deduplica digest, registra ticket e desativa token inválido 
   assert.equal(chamadas.length, 2);
   assert.equal((await db.dispositivoPush.findUnique({ where: { id: dispositivo.id } })).ativo, false);
 });
+
+test('FN-02 RepeatableRead conserva o saldo quando um pagamento é confirmado entre lotes', async () => {
+  const { relatorio } = await import('../src/inadimplencia.js');
+  const { snapshot } = await import('../src/db.js');
+  const { cliente, animal } = await pet('Snapshot ' + randomUUID());
+  const outrosPets = Array.from({ length: 75 }, (_, i) => ({ clienteId: cliente.id, nome: 'Pet ' + i, porte: 'Médio' }));
+  await db.animal.createMany({ data: outrosPets });
+  const bloco = await db.blocoHorario.create({ data: { inicio: new Date('2020-01-01'), fim: new Date('2020-01-02') } });
+  const animais = await db.animal.findMany({ where: { clienteId: cliente.id, id: { not: animal.id } }, select: { id: true } });
+  const fatos = { blocoHorarioId: bloco.id, statusOperacional: 'ENTREGUE',
+    modalidadeRetirada: 'PETSHOP', modalidadeDevolucao: 'PROPRIETARIO', entregueEm: new Date('2020-01-01T16:00:00Z') };
+  await db.atendimento.createMany({ data: animais.map(item => ({ ...fatos, animalId: item.id, valorFinal: '1.00', valorPrevisto: '1.00' })) });
+  const visitas = await db.atendimento.findMany({ where: { blocoHorarioId: bloco.id }, select: { id: true } });
+  await db.divida.createMany({ data: visitas.map(item => ({ atendimentoId: item.id, valorOriginal: '1.00', valorAtual: '1.00',
+    createdAt: new Date('2020-01-02') })) });
+  const alvo = await db.atendimento.create({ data: { ...fatos, animalId: animal.id, valorFinal: '100.00', valorPrevisto: '100.00' } });
+  const divida = await db.divida.create({ data: { atendimentoId: alvo.id, valorOriginal: '100.00', valorAtual: '100.00',
+    createdAt: new Date('2020-01-01T18:00:00Z') } });
+  const corte = new Date(Date.now() + 60000);
+  let lotes = 0;
+  const antes = await snapshot(tx => relatorio({
+    divida: { findMany: async opcoes => {
+      const lote = await tx.divida.findMany(opcoes);
+      if (++lotes === 1) {
+        assert.equal(lote.length, 75);
+        const pagamento = await post('/clientes/' + cliente.id + '/pagamentos', { valor: '40.01' });
+        assert.equal(pagamento.abatimentos[0].dividaId, divida.id);
+      }
+      return lote;
+    } }
+  }, { clienteId: cliente.id }, corte));
+  assert.equal(lotes, 3);
+  assert.equal(antes.resumo.receber.saldo.toFixed(2), '175.00');
+  assert.equal(antes.itens[0].dividas.at(-1).saldo.toFixed(2), '100.00');
+  const depois = await snapshot(tx => relatorio(tx, { clienteId: cliente.id }, corte));
+  assert.equal(depois.resumo.receber.saldo.toFixed(2), '134.99');
+  assert.equal(depois.itens[0].dividas.at(-1).saldo.toFixed(2), '59.99');
+});
+
+test('FN-01 histórico cursor inclui empate de data e ignora inserção à frente da página', async () => {
+  const versaoPolitica = 'fixture-paginacao';
+  const dados = Array.from({ length: 41 }, (_, i) => ({
+    dataLocal: new Date(Date.UTC(2020, 0, i + 1)), versaoPolitica, corte: new Date(Date.UTC(2020, 0, i + 1, 12)),
+    resumo: {}
+  }));
+  dados.push({ ...dados.at(-1), versaoPolitica: 'outra-versao' });
+  await db.relatorioInadimplencia.createMany({ data: dados });
+  try {
+    const url = '/gestao/inadimplencia/relatorios?formato=cursor&limite=20';
+    await chamar(url, { status: 401, auth: null });
+    await chamar(url + '&antes=errado&versao=v1', { status: 422 });
+    let pagina = await chamar(url);
+    const recebidos = [];
+    const primeiro = pagina.itens[0];
+    const novaData = new Date(+new Date(primeiro.dataLocal) + 86400000);
+    await db.relatorioInadimplencia.create({ data: { ...dados[0], dataLocal: novaData } });
+    while (true) {
+      recebidos.push(...pagina.itens.map(item => item.dataLocal + item.versaoPolitica));
+      if (!pagina.proximo) break;
+      pagina = await chamar(url + '&antes=' + pagina.proximo.data + '&versao=' + pagina.proximo.versao);
+    }
+    assert.equal(new Set(recebidos).size, recebidos.length);
+    assert.equal(recebidos.filter(item => item.endsWith(versaoPolitica)).length, 41);
+    assert.ok(recebidos.some(item => item.endsWith('outra-versao')));
+  } finally {
+    await db.relatorioInadimplencia.deleteMany({ where: { versaoPolitica: { in: [versaoPolitica, 'outra-versao'] } } });
+  }
+});

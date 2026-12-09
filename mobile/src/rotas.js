@@ -1,14 +1,17 @@
 import Constants from 'expo-constants';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Image, Linking, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, AppState, Image, Linking, Modal, Platform, Pressable, ScrollView, Text, TurboModuleRegistry, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import { Botao, Campo, Erro, Estado, Texto, cores, estilo, useDados, useEnvio } from './ui';
 import formatos from './formatos.cjs';
 import erros from './erros.cjs';
+import destinosGps from './destinos.cjs';
+
+const { assinatura, segmentosGoogle } = destinosGps;
 
 const { dataHora, dataBR } = formatos;
-export const navegacaoIntegrada = Boolean(Constants.expoConfig?.extra?.navegacao?.[Platform.OS]);
+export const navegacaoIntegrada = Boolean(Constants.expoConfig?.extra?.navegacao?.[Platform.OS] && TurboModuleRegistry.get('NavModule'));
 const nomes = { retirada: 'retirada', entrega: 'entrega' };
 const nomePlural = { retirada: 'retiradas', entrega: 'entregas' };
 
@@ -66,7 +69,7 @@ export function PlanejarRota({ app, tipo }) {
   const rota = '/rotas/preparacao?tipo=' + tipo + (blocoId ? '&blocoId=' + blocoId : '');
   const recurso = useDados(app.requisitar, rota, app.versao);
   const preparar = recurso.dados;
-  const indisponivel = typeof preparar?.navegacao === 'boolean' && (!navegacaoIntegrada || !preparar.navegacao);
+  const podeIntegrar = navegacaoIntegrada && preparar?.navegacao;
   const envio = useEnvio(app.requisitar);
   const clientes = preparar?.clientes ?? [];
   const limite = preparar?.maxParadas ?? 12;
@@ -97,10 +100,10 @@ export function PlanejarRota({ app, tipo }) {
     const partida = modo === 'gps' ? await localizacao() : modo === 'manual' ? enderecoDigitado(origem) : undefined;
     if (modo === 'manual' && !partida) throw new erros.ErroVisivel('Informe o endereço ou as coordenadas de partida.');
     const dados = await enviar('/rotas/calcular', 'POST', {
-      tipo, ...(navegacaoIntegrada && { integrada: true }), ...(tipo === 'retirada' && { blocoId: preparar.blocoId }),
+      tipo, ...(podeIntegrar && { integrada: true }), ...(tipo === 'retirada' && { blocoId: preparar.blocoId }),
       ...(partida && { origem: partida }),
       clientes: idsValidos.map(id => ({ id, endereco: enderecoDigitado(alternativos[id] ?? '') }))
-    });
+    }, false, { timeout: 55000 });
     if (!dados.paradas) {
       definirFalhas(Object.fromEntries(dados.indisponiveis.map(item => [item.id, item.motivo])));
       editar(atuais => ({ ...atuais, ...Object.fromEntries(dados.indisponiveis.map(item => [item.id, true])) }));
@@ -112,23 +115,44 @@ export function PlanejarRota({ app, tipo }) {
     else app.iniciarMapa(dados);
   }
 
-  if (previa) return <>
-    <Texto>{previa.paradas.length} paradas · {Math.round(previa.segundos / 60)} min · retorno ao petshop</Texto>
-    {previa.paradas.map((parada, i) => <Texto key={parada.id}>{i + 1}. {parada.nome}</Texto>)}
-    <Erro mensagem={envio.erro} />
-    <Botao titulo="Confirmar rota" disabled={envio.ocupado} onPress={() => envio.executar(async enviar => {
-      const registro = await enviar('/rotas', 'POST', { planoToken: previa.planoToken }, true);
-      app.iniciarMapa({ ...previa, ...registro.plano, persistida: registro.id, revisao: registro.revisao });
-    })} />
-    <Botao titulo="Rever seleção" tipo="leve" disabled={envio.ocupado} onPress={() => definirPrevia(null)} />
-  </>;
   if (app.rotaEmAndamento) return <>
     <Texto>Já há uma rota em andamento.</Texto>
     <Botao titulo="Voltar ao mapa" onPress={app.abrirMapa} />
   </>;
+  if (app.rotaPendenteConsulta) return <>
+    <Texto>{app.erroRota ? 'Não foi possível consultar a rota em andamento.' : 'Consultando rota em andamento…'}</Texto>
+    {!!app.erroRota && <Botao titulo="Tentar novamente" onPress={() => app.recarregarRota()} />}
+  </>;
+  let PreviaMapa;
+  if (previa?.mapaGeral && podeIntegrar) {
+    try { PreviaMapa = require('./navegacao').PreviaMapa; } catch { PreviaMapa = null; }
+  }
+  if (previa) return <>
+    {previa.mapa ? <Mapa rota={previa} /> : PreviaMapa && <PreviaMapa rota={previa} />}
+    <Texto>{previa.paradas.length} paradas · {Math.round(previa.segundos / 60)} min · retorno ao petshop</Texto>
+    {previa.paradas.map((parada, i) => <Texto key={parada.id}>{i + 1}. {parada.nome}</Texto>)}
+    <Erro mensagem={envio.erro} />
+    <Botao titulo="Confirmar rota" disabled={envio.ocupado} onPress={() => envio.executar(async enviar => {
+      let registro;
+      try {
+        registro = await enviar('/rotas', 'POST', { planoToken: previa.planoToken }, true);
+      } catch (erro) {
+        await app.recarregarRota();
+        throw erro;
+      }
+      const posicoes = Object.fromEntries([...previa.paradas, { id: 'base', ponto: previa.destino }]
+        .map(item => [item.id, item.ponto]));
+      const { mapaGeral, planoToken, ...dadosPrevia } = previa;
+      app.iniciarMapa({ ...dadosPrevia, ...registro.plano,
+        mapa: previa.mapa, paradas: registro.plano.paradas.map((item, i) => ({ ...item, pino: previa.paradas[i].pino })),
+        posicoes, baseValida: registro.baseValida, enderecosInvalidos: registro.enderecosInvalidos, persistida: registro.id, revisao: registro.revisao, modoNavegacao: previa.modoNavegacao });
+    })} />
+    <Botao titulo="Rever seleção" tipo="leve" disabled={envio.ocupado} onPress={() => definirPrevia(null)} />
+  </>;
   return <Estado recurso={recurso}>
     {preparar && <>
-      {indisponivel && <Erro mensagem="A navegação integrada está indisponível neste aparelho. Use o Operacional." />}
+      {!podeIntegrar && <Texto suave>Google Maps externo · as confirmações continuam no AjudaPet.</Texto>}
+      {preparar.baseConfirmada === false && <Erro mensagem="Confirme o endereço do petshop nas configurações antes de calcular a rota." />}
       {!preparar.configurado && <Erro mensagem="O Google Maps ainda não foi configurado. Você pode confirmar retiradas e entregas no Operacional." />}
       {tipo === 'retirada' && <>
         <Text style={estilo.subtitulo}>Bloco de retirada</Text>
@@ -175,8 +199,9 @@ export function PlanejarRota({ app, tipo }) {
           editable={!envio.ocupado} />}
         <Texto suave>O trajeto termina {preparar.temBase ? 'no petshop' : 'no ponto de partida'}.</Texto>
         <Erro mensagem={origemErro || baseErro || envio.erro} />
-        <Botao titulo={envio.ocupado ? 'Calculando…' : 'Iniciar rota'} disabled={envio.ocupado || !idsValidos.length || !preparar.configurado || indisponivel}
+        <Botao titulo={envio.ocupado ? 'Calculando…' : 'Iniciar rota'} disabled={envio.ocupado || !idsValidos.length || !preparar.configurado || preparar.baseConfirmada === false}
           onPress={() => envio.executar(iniciar)} />
+        {envio.ocupado && <Botao titulo="Cancelar cálculo" tipo="leve" onPress={envio.cancelar} />}
       </>}
       {!clientes.length && (tipo === 'entrega' || preparar.blocoId) &&
         <Texto suave>{tipo === 'entrega' ? 'Nenhum pet recebido aguarda devolução pelo petshop.' : 'Nenhum pet aguarda retirada neste bloco.'}</Texto>}
@@ -195,7 +220,7 @@ function Mapa({ rota, mini }) {
     backgroundColor: cores.fundo, borderRadius: 10 }}>
     <Image accessibilityLabel="Mapa Google da rota de transporte" source={{ uri: 'data:image/png;base64,' + rota.mapa }}
       style={{ width: '100%', height: '100%' }} resizeMode="stretch" onError={() => definirErro(true)} />
-    {rota.paradas.map((item, i) => <View key={item.id} pointerEvents="none" style={{
+    {rota.paradas.map((item, i) => item.pino && <View key={item.id} pointerEvents="none" style={{
       position: 'absolute', left: (item.pino.x * 100) + '%', top: (item.pino.y * 100) + '%',
       transform: [{ translateX: mini ? -7 : -15 }, { translateY: mini ? -7 : -15 }],
       paddingHorizontal: mini ? 2 : 4, paddingVertical: mini ? 0 : 2, backgroundColor: cores.cartao,
@@ -206,21 +231,30 @@ function Mapa({ rota, mini }) {
   </View>;
 }
 
-function navGoogle(ponto) {
-  const params = new URLSearchParams({
-    api: '1', destination: ponto.lat + ',' + ponto.lng, travelmode: 'driving', dir_action: 'navigate',
-    ...(ponto.placeId && { destination_place_id: ponto.placeId })
-  });
-  return Linking.openURL('https://www.google.com/maps/dir/?' + params);
-}
-
 export function PainelRota({ app, rota, maximizado, maximizar, finalizar }) {
   const integrada = Boolean(rota.persistida);
-  const Navegacao = integrada && navegacaoIntegrada ? require('./navegacao').Navegacao : null;
+  const [modo, definirModo] = useState(null);
+  const trajetoRecente = useRef(null);
+  const [segmento, definirSegmento] = useState(0);
+  const enderecosInvalidos = rota.enderecosInvalidos ?? [];
+  const externa = rota.baseValida !== false && !enderecosInvalidos.length;
+  const nativa = externa && integrada && navegacaoIntegrada && rota.modoNavegacao !== 'externa' && rota.modoNavegacao !== 'lista';
+  const usarGps = nativa && modo !== 'externa' && modo !== 'lista';
+  let Navegacao;
+  if (usarGps) {
+    try { Navegacao = require('./navegacao').Navegacao; } catch { Navegacao = null; }
+  }
   const [pulados, pular] = useState(new Set());
   const ids = useMemo(() => rota.paradas.flatMap(item => item.itens.map(pet => pet.id)).join(','), [rota]);
   const recurso = useDados(app.requisitar, '/rotas/situacao?ids=' + ids, app.versao);
   const envio = useEnvio(app.requisitar);
+  useEffect(() => {
+    if (!integrada) return;
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active') recurso.recarregar();
+    }, 30000);
+    return () => clearInterval(timer);
+  }, [integrada, ids]);
   const situacao = new Map(recurso.dados?.map(item => [item.id, item]));
   const retirada = rota.tipo === 'retirada';
   const pendente = id => {
@@ -230,10 +264,82 @@ export function PainelRota({ app, rota, maximizado, maximizar, finalizar }) {
   };
   const pulada = item => integrada ? Boolean(item.pulada) : pulados.has(item.id);
   const ativa = item => !pulada(item) && item.itens.some(pet => pendente(pet.id));
-  const proxima = rota.paradas.find(ativa);
-  const abrirDestino = ponto => envio.executar(async () => {
-    try { await navGoogle(ponto); } catch { throw new erros.ErroVisivel('Não foi possível abrir o Google Maps neste aparelho.'); }
-  });
+  const continuadas = rota.progresso?.continuadas ?? [];
+  const restantes = rota.paradas.map((item, i) => ({ ...item, ordem: i + 1 }))
+    .filter(item => ativa(item) && !continuadas.includes(item.id));
+  const proxima = restantes[0];
+  const base = { id: null, nome: rota.retorno, ponto: rota.destino,
+    endereco: rota.enderecoBase ?? rota.destino.endereco };
+  const fila = [...restantes, base];
+  const chaveFila = assinatura(fila);
+  const aguardando = Boolean(proxima && rota.progresso?.paradaId === proxima.id);
+  useEffect(() => definirSegmento(0), [chaveFila]);
+  const trocarProgresso = async (paradaId, acao) => {
+    try {
+      const registro = await app.requisitar('/rotas/' + rota.persistida + '/progresso', {
+        metodo: 'PATCH', dados: { revisao: rota.revisao, paradaId, acao }
+      });
+      app.atualizarRota(registro);
+    } catch (erro) {
+      await app.recarregarRota();
+      throw erro;
+    }
+  };
+  async function obterTrajeto(posicao, destinos, signal) {
+    const recente = trajetoRecente.current;
+    if (recente?.registro.revisao === rota.revisao && Date.now() - recente.calculadaEm < 120000 &&
+        Math.abs(posicao.lat - recente.partida.lat) < 0.001 && Math.abs(posicao.lng - recente.partida.lng) < 0.001 &&
+        recente.paradas.join(',') === destinos.filter(item => item.id !== null).map(item => item.id).join(',')) {
+      trajetoRecente.current = null;
+      return recente;
+    }
+    const mesmaPartida = rota.origem && Math.abs(posicao.lat - rota.origem.lat) < 0.001 &&
+      Math.abs(posicao.lng - rota.origem.lng) < 0.001;
+    if (mesmaPartida && Date.now() - rota.calculadaEm < 120000 &&
+        assinatura(destinos) === assinatura([...rota.paradas, base]) && rota.routeToken) return rota;
+    const trajeto = await app.requisitar('/rotas/' + rota.persistida + '/trajeto', {
+      metodo: 'POST', dados: { revisao: rota.revisao, origem: { lat: posicao.lat, lng: posicao.lng } },
+      timeout: 55000, signal
+    });
+    if (trajeto.paradas.join(',') !== destinos.filter(item => item.id !== null).map(item => item.id).join(',')) {
+      await app.recarregarRota();
+      throw new Error('As paradas mudaram. Atualize a rota.');
+    }
+    return trajeto;
+  }
+  function reotimizar() {
+    return envio.executar(async enviar => {
+      try {
+        const partida = await localizacao();
+        const trajeto = await enviar('/rotas/' + rota.persistida + '/reotimizar', 'POST',
+          { revisao: rota.revisao, origem: partida }, false, { timeout: 55000 });
+        trajetoRecente.current = { ...trajeto, partida };
+        app.atualizarRota(trajeto.registro);
+      } catch (erro) {
+        await app.recarregarRota();
+        throw erro;
+      }
+    });
+  }
+  const destinosExternos = fila.map(item => ({
+    ...item, ponto: rota.posicoes?.[item.id ?? 'base'] ?? item.ponto,
+    endereco: item.enderecoAlternativo ?? item.endereco
+  }));
+  let partes = [];
+  if (externa && (!Navegacao || modo === 'externa') && modo !== 'lista' && recurso.dados) {
+    try { partes = segmentosGoogle(destinosExternos); } catch { partes = []; }
+  }
+  const trecho = Math.min(segmento, Math.max(0, partes.length - 1));
+  function abrirExterno(apenasProxima) {
+    return envio.executar(async () => {
+      try {
+        const parte = apenasProxima ? segmentosGoogle(destinosExternos.slice(0, 1))[0] : partes[trecho];
+        await Linking.openURL(parte.url);
+      } catch {
+        throw new erros.ErroVisivel('Não foi possível abrir este trecho no Google Maps. Confira o endereço ou use a lista.');
+      }
+    });
+  }
   function encerrar(acao) {
     if (!integrada) return finalizar();
     return envio.executar(async enviar => {
@@ -260,17 +366,43 @@ export function PainelRota({ app, rota, maximizado, maximizar, finalizar }) {
             <Text style={estilo.titulo}>Rota de {nomes[rota.tipo]}</Text>
             <Botao titulo="Minimizar mapa" tipo="leve" onPress={() => maximizar(false)} />
           </View>
-          {!integrada && <Mapa rota={rota} />}
+          {(!Navegacao || rota.mapa) && <Mapa rota={rota} />}
           {rota.segundos !== undefined && <Texto>{Math.round(rota.segundos / 60)} min · {(rota.metros / 1000).toFixed(1).replace('.', ',')} km · retorno: {rota.retorno}</Texto>}
+          {rota.baseValida === false && <Erro mensagem="A base da rota mudou. Use a lista ou planeje uma nova rota." />}
+          {!!enderecosInvalidos.length && <Erro mensagem="Um endereço mudou. Confira as paradas sinalizadas antes de voltar a navegar." />}
           <Estado recurso={recurso}>
             {recurso.dados && <>
-              {!integrada && (proxima ? <Botao titulo={'Navegar · ' + proxima.nome} onPress={() => abrirDestino(proxima.ponto)}
-                disabled={envio.ocupado} /> : <Botao titulo={'Navegar de volta · ' + rota.retorno}
-                tipo="leve" onPress={() => abrirDestino(rota.destino)} disabled={envio.ocupado} />)}
+              <View style={estilo.linha}>
+                {nativa && !usarGps && <Botao titulo="GPS integrado" tipo="leve" onPress={() => definirModo('integrada')} />}
+                {externa && modo !== 'externa' && <Botao titulo="Google Maps externo" tipo="leve" onPress={() => definirModo('externa')} />}
+                {modo !== 'lista' && <Botao titulo="Usar lista" tipo="leve" onPress={() => definirModo('lista')} />}
+              </View>
+              {externa && (!Navegacao || modo === 'externa') && modo !== 'lista' && <>
+                {!!partes.length && <>
+                  <Texto suave>Trecho {trecho + 1} de {partes.length} · até {partes[trecho].destinos.at(-1).nome}</Texto>
+                  <View style={estilo.linha}>
+                    <Botao titulo="Trecho anterior" tipo="leve" disabled={trecho === 0} onPress={() => definirSegmento(trecho - 1)} />
+                    <Botao titulo="Próximo trecho" tipo="leve" disabled={trecho + 1 >= partes.length} onPress={() => definirSegmento(trecho + 1)} />
+                  </View>
+                  <Botao titulo="Abrir este trecho no Google Maps" disabled={envio.ocupado} onPress={() => abrirExterno(false)} />
+                </>}
+                <Botao titulo={'Navegar só até ' + (proxima?.nome ?? rota.retorno)} tipo="leve"
+                  disabled={envio.ocupado} onPress={() => abrirExterno(true)} />
+              </>}
+              {integrada && externa && restantes.length > 1 && !aguardando && <Botao
+                titulo="Reotimizar paradas restantes" tipo="leve" disabled={envio.ocupado}
+                onPress={() => Alert.alert('Reotimizar paradas restantes?',
+                  'O Google Maps recalculará a ordem a partir da sua localização atual.', [
+                    { text: 'Manter ordem', style: 'cancel' }, { text: 'Reotimizar', onPress: reotimizar }
+                  ])} />}
+              {aguardando && <Botao titulo="Continuar com pendências nesta parada" disabled={envio.ocupado}
+                onPress={() => envio.executar(() => trocarProgresso(proxima.id, 'continuar'))} />}
               {rota.paradas.map((item, i) => <View style={estilo.painel} key={item.id}>
                 <Text style={estilo.subtitulo}>{i + 1}. {iconeParada(item.itens).icone} {item.nome}</Text>
                 <Texto suave>{item.ponto.endereco ?? (item.ponto.placeId ? item.endereco : item.ponto.lat + ', ' + item.ponto.lng)}</Texto>
+                {enderecosInvalidos.includes(item.id) && <Erro mensagem="Endereço atualizado desde a confirmação da rota." />}
                 {pulada(item) && <Texto suave>Parada pulada nesta rota</Texto>}
+                {continuadas.includes(item.id) && <Texto suave>Orientação avançada · pendências no Operacional</Texto>}
                 {item.itens.map(pet => {
                   const status = situacao.get(pet.id);
                   const concluido = retirada ? ['RECEBIDO', 'ENTREGUE'].includes(status?.statusOperacional)
@@ -319,14 +451,17 @@ export function PainelRota({ app, rota, maximizado, maximizar, finalizar }) {
     {!integrada && <View style={{ width: 96 }}><Mapa rota={rota} mini /></View>}
     <View style={{ flex: 1 }}>
       <Text style={estilo.subtitulo}>Rota de {nomes[rota.tipo]}</Text>
+      <Texto suave>{recurso.dados ? 'Rota em andamento · ' + restantes.length + ' casas restantes' : 'Consultando paradas…'}</Texto>
       <Texto suave>{proxima ? 'Próxima parada · ' + proxima.nome : 'Toque para abrir a rota'}</Texto>
     </View>
   </Pressable>;
   if (integrada) return <View style={maximizado ? {
     position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, zIndex: 5, elevation: 8, backgroundColor: cores.fundo
   } : { backgroundColor: cores.fundo }}>
-    {Navegacao && <Navegacao paradas={recurso.dados ? rota.paradas.filter(ativa) : []}
-      destino={rota.destino} expandida={maximizado && Boolean(recurso.dados)} />}
+    {Navegacao && <Navegacao destinos={recurso.dados ? fila : null}
+      aguardando={aguardando} chegouBase={Boolean(rota.progresso?.base && !proxima)} obterTrajeto={obterTrajeto}
+      registrarChegada={id => trocarProgresso(id, 'chegar')} rotaId={rota.persistida} retomada={rota.retomada}
+      posicoes={rota.posicoes} expandida={maximizado} />}
     {maximizado ? detalhes : mini}
     {!maximizado && <View style={estilo.linha}>
       <Botao titulo="Cancelar rota" tipo="leve" disabled={envio.ocupado} onPress={cancelar} />

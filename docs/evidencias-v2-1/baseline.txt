@@ -1,0 +1,89 @@
+Branch base feat/ux-navegacao-integrada-inadimplencia-v2
+HEAD remoto e inicial 5252b017483a5e5417592309c595492c6bdb0d6f
+Árvore inicial e06eb6a0e09849564bfe1d85fc912504bcadee51
+Estado inicial limpo na branch corretiva
+Comparação com 1657a1c0c587e5bf011add07dfbf85592331969c
+ backend/.env.example                               |   9 +
+ backend/package-lock.json                          |  25 +-
+ backend/package.json                               |   4 +-
+ .../202612080001_vencimento/migration.sql          |   4 +
+ .../202612080002_inadimplencia/migration.sql       |  21 +
+ .../migrations/202612080003_petshop/migration.sql  |   8 +
+ .../202612080004_rotas_persistentes/migration.sql  |  12 +
+ .../migrations/202612080005_push/migration.sql     |  24 +
+ backend/prisma/schema.prisma                       |  98 ++-
+ backend/scripts/backfill-vencimento.js             |  40 +
+ backend/scripts/inadimplencia.js                   |  17 +
+ backend/src/agenda.js                              |   5 +-
+ backend/src/app.js                                 |  97 ++-
+ backend/src/financeiro.js                          |   4 +-
+ backend/src/googleMaps.js                          |  62 +-
+ backend/src/inadimplencia.js                       | 162 ++++
+ backend/src/petshop.js                             |  53 ++
+ backend/src/push.js                                |  97 +++
+ backend/src/rotaPersistente.js                     |  77 ++
+ backend/src/rotas.js                               |  39 +-
+ backend/src/score.js                               |  33 +-
+ backend/src/server.js                              |   7 +-
+ backend/src/validacao.js                           |   2 +-
+ backend/src/vencimento.js                          |  15 +
+ backend/tests/gestao.integration.js                |  60 ++
+ backend/tests/rotas.integration.js                 |  45 ++
+ backend/tests/v2.test.js                           |  66 ++
+ docs/AUDITORIA_V2.md                               | 109 +++
+ mobile/.env.example                                |   7 +
+ mobile/App.js                                      | 135 +++-
+ mobile/app.config.js                               |  21 +
+ mobile/app.json                                    |  22 +-
+ mobile/assets/sons/encaixe.wav                     | Bin 0 -> 4232 bytes
+ mobile/assets/sons/erro.wav                        | Bin 0 -> 5776 bytes
+ mobile/assets/sons/sucesso.wav                     | Bin 0 -> 6438 bytes
+ mobile/assets/sons/toque.wav                       | Bin 0 -> 2248 bytes
+ mobile/package-lock.json                           | 840 ++++++++++++++-------
+ mobile/package.json                                |  13 +-
+ mobile/src/agenda.js                               |  33 +-
+ mobile/src/feedback.js                             |  66 ++
+ mobile/src/gestao.js                               |   2 +
+ mobile/src/inadimplencia.js                        | 110 +++
+ mobile/src/navegacao.js                            | 118 +++
+ mobile/src/petshop.js                              |  51 ++
+ mobile/src/push.js                                 |  87 +++
+ mobile/src/ranking.js                              |   1 +
+ mobile/src/rotas.js                                | 110 ++-
+ mobile/src/ui.js                                   |  63 +-
+ mobile/tests/rede.test.jsx                         |  24 +
+ mobile/tests/rotas.test.jsx                        |  17 +
+ 50 files changed, 2478 insertions(+), 437 deletions(-)
+
+Instalação backend e mobile
+added 125 packages in 21s
+added 1081 packages in 20s
+
+Baseline Prisma e testes
+The schema at prisma/schema.prisma is valid 🚀
+✔ Generated Prisma Client (v6.19.3) to ./node_modules/@prisma/client in 184ms
+ℹ tests 64
+ℹ pass 64
+ℹ fail 0
+ℹ skipped 0
+ℹ tests 9
+ℹ pass 9
+ℹ fail 0
+ℹ skipped 0
+Test Suites: 5 passed, 5 total
+Tests:       48 passed, 48 total
+Error: HTTP Proxy timed out
+Error: HTTP Proxy timed out
+19/20 checks passed. 1 checks failed. Possible issues detected:
+  Unsupported on New Architecture: @googlemaps/react-native-navigation-sdk
+
+Baseline MySQL
+9 migrations found in prisma/migrations
+All migrations have been successfully applied.
+✖ FIN/NT V2 detecta dívida vencida, persiste alerta único e encerra o caso após pagamento (63.235936ms)
+ℹ tests 31
+ℹ pass 30
+ℹ fail 1
+ℹ skipped 0
+✖ FIN/NT V2 detecta dívida vencida, persiste alerta único e encerra o caso após pagamento (63.235936ms)
+  Unique constraint failed on the constraint: `PRIMARY`

@@ -1,5 +1,7 @@
+import { DateTime } from 'luxon';
+import { fuso } from './validacao.js';
 import { civilBanco, vencimentoDe, inicioCivil, dataCivil } from './vencimento.js';
-import { Decimal, zero, somar, estadoDivida, fatosDivida } from './indicadoresFinanceiros.js';
+import { Decimal, zero, estadoDivida, fatosDivida } from './indicadoresFinanceiros.js';
 import { ausente } from './db.js';
 
 const dia = 86400000;
@@ -8,15 +10,42 @@ export const formula = Object.freeze({
   bonus: [[1, 8], [7, 4], [15, 1]]
 });
 
-export function metricasDivida(divida, corte, versao = 'v1') {
+function memoCivil(calcular) {
+  const valores = new Map();
+  return chave => {
+    if (valores.has(chave)) return valores.get(chave);
+    const valor = calcular(chave);
+    if (valores.size >= 2048) valores.delete(valores.keys().next().value);
+    valores.set(chave, valor);
+    return valor;
+  };
+}
+
+function contextoCivil() {
+  const inicio = memoCivil(inicioCivil);
+  const data = memoCivil(ms => dataCivil(new Date(ms)));
+  const vencimento = memoCivil(ms => vencimentoDe(new Date(ms)));
+  const diaSeguinte = memoCivil(dia => inicio(dia).plus({ days: 1 }));
+  const diferenca = memoCivil(chave => {
+    const [final, primeiro] = chave.split(':').map(Number);
+    return DateTime.fromMillis(final, { zone: fuso }).diff(DateTime.fromMillis(primeiro, { zone: fuso }), 'days').days;
+  });
+  return { inicio, data, vencimento, diaSeguinte,
+    diferenca: (final, primeiro) => diferenca(+final + ':' + +primeiro) };
+}
+
+export function metricasDivida(divida, corte, versao = 'v1', civil) {
   const estado = estadoDivida(divida, corte);
   const origem = divida.atendimento.entregueEm;
   const limite = +corte - 1;
   if (!origem || divida.abatimentos.some(item => !item.createdAt || !item.movimentacao.createdAt)) {
     return { ...estado, insuficiente: true, penalidade: zero, dias: null, bonus: 0, atraso: false };
   }
-  const vencimento = versao === 'v2' ? civilBanco(divida.vencimento) ?? vencimentoDe(origem) : null;
-  const primeiroAtraso = vencimento && inicioCivil(vencimento).plus({ days: 1 });
+  const vencimento = versao === 'v2' ? civilBanco(divida.vencimento) ?? (civil ? civil.vencimento(+origem) : vencimentoDe(origem)) : null;
+  const primeiroAtraso = vencimento && (civil ? civil.diaSeguinte(vencimento) : inicioCivil(vencimento).plus({ days: 1 }));
+  const data = instante => civil ? civil.data(instante) : dataCivil(new Date(instante));
+  const inicioDoDia = data => civil ? civil.inicio(data) : inicioCivil(data);
+  const diferenca = (fim, inicio) => civil ? civil.diferenca(fim, inicio) : fim.diff(inicio, 'days').days;
   const eventos = [];
   for (const ajuste of divida.ajustes) {
     eventos.push({ tempo: +ajuste.createdAt, ordem: 0, id: ajuste.id, valor: ajuste.valorPosterior });
@@ -38,10 +67,11 @@ export function metricasDivida(divida, corte, versao = 'v1') {
   let penalidade = zero;
   const integrar = fim => {
     if (primeiroAtraso) {
-      const inicio = inicioCivil(dataCivil(new Date(Math.max(cursor, +primeiroAtraso))));
-      const primeiro = +inicio < cursor ? inicio.plus({ days: 1 }) : inicio;
-      const ultimo = inicioCivil(dataCivil(new Date(fim - 1)));
-      const dias = ultimo.diff(primeiro, 'days').days + 1;
+      const dataInicio = data(Math.max(cursor, +primeiroAtraso));
+      const inicio = inicioDoDia(dataInicio);
+      const primeiro = +inicio < cursor ? (civil ? civil.diaSeguinte(dataInicio) : inicio.plus({ days: 1 })) : inicio;
+      const ultimo = inicioDoDia(data(fim - 1));
+      const dias = diferenca(ultimo, primeiro) + 1;
       if (dias > 0 && valor.gt(0) && valor.gt(abatido)) {
         const fracao = Decimal.min(1, valor.minus(abatido).div(valor));
         penalidade = Decimal.min(formula.limitePorDivida, penalidade.plus(fracao.times(dias)));
@@ -73,57 +103,80 @@ export function metricasDivida(divida, corte, versao = 'v1') {
   const elegivel = quitadaEm !== null && estado.valor.gt(0) && estado.saldo.isZero() && estado.compensacoes.isZero();
   const dias = elegivel ? Math.max(0, quitadaEm - +origem) / dia : null;
   const bonus = dias === null ? 0 : (formula.bonus.find(([ate]) => dias <= ate)?.[1] ?? 0);
-  const diasAtraso = vencimento ? inicioCivil(dataCivil(new Date(limite))).diff(inicioCivil(vencimento), 'days').days : 0;
+  const diasAtraso = vencimento ? diferenca(inicioDoDia(data(limite)), inicioDoDia(vencimento)) : 0;
   return { ...estado, dias, bonus, penalidade,
-    pontual: elegivel && (vencimento ? dataCivil(new Date(quitadaEm)) <= vencimento : dias <= formula.carenciaDias),
+    pontual: elegivel && (vencimento ? data(quitadaEm) <= vencimento : dias <= formula.carenciaDias),
     inadimplente: estado.saldo.gt(0) && diasAtraso >= 7,
     atraso: estado.saldo.gt(0) && (vencimento ? diasAtraso > 0 : limite - +origem > formula.carenciaDias * dia) };
 }
 
+function acumulador() {
+  return { visitas: 0, servicos: 0, elegiveis: 0, pontuais: 0, dias: 0,
+    bonusPagamentos: 0, penalidade: zero, saldo: zero, atraso: false, inadimplente: false,
+    dividasAbertas: 0, dividasCompensadas: 0, dadosInsuficientes: false };
+}
+
+function acumular(total, item, corte, versao, civil) {
+  total.visitas++;
+  total.servicos += item._count.servicos;
+  if (!item.divida) return;
+  const metrica = metricasDivida({ ...item.divida, atendimento: item }, corte, versao, civil);
+  if (metrica.dias !== null) {
+    total.elegiveis++;
+    total.pontuais += Number(Boolean(metrica.pontual));
+    total.dias += metrica.dias;
+  }
+  total.bonusPagamentos += metrica.bonus;
+  total.penalidade = total.penalidade.plus(metrica.penalidade);
+  total.saldo = total.saldo.plus(metrica.saldo);
+  total.atraso ||= Boolean(metrica.atraso);
+  total.inadimplente ||= Boolean(metrica.inadimplente);
+  total.dividasAbertas += Number(metrica.saldo.gt(0));
+  total.dividasCompensadas += Number(metrica.compensacoes.gt(0));
+  total.dadosInsuficientes ||= Boolean(metrica.insuficiente);
+}
+
+function concluir({ dias, ...total }) {
+  const pontosVisitas = total.visitas * formula.visita;
+  const pontosServicos = total.servicos * formula.servico;
+  const penalidadeArredondada = total.penalidade.toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber();
+  return { ...total, pontosVisitas, pontosServicos, penalidadeArredondada,
+    penalidade: total.penalidade.toFixed(6),
+    score: pontosVisitas + pontosServicos + total.bonusPagamentos - penalidadeArredondada,
+    pontualidade: total.elegiveis ? total.pontuais / total.elegiveis : null,
+    diasMedios: total.elegiveis ? dias / total.elegiveis : null };
+}
+
 export function pontuar(atendimentos, corte, versao = 'v1') {
-  const visitas = atendimentos.length;
-  const servicos = atendimentos.reduce((total, item) => total + item._count.servicos, 0);
-  const dividas = atendimentos.filter(item => item.divida).map(item => metricasDivida({
-    ...item.divida, atendimento: item
-  }, corte, versao));
-  const elegiveis = dividas.filter(item => item.dias !== null);
-  const pontuais = elegiveis.filter(item => item.pontual).length;
-  const pontosVisitas = visitas * formula.visita;
-  const pontosServicos = servicos * formula.servico;
-  const bonusPagamentos = dividas.reduce((total, item) => total + item.bonus, 0);
-  const penalidade = somar(dividas.map(item => item.penalidade));
-  const penalidadeArredondada = penalidade.toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber();
-  return {
-    visitas, servicos, score: pontosVisitas + pontosServicos + bonusPagamentos - penalidadeArredondada,
-    pontosVisitas, pontosServicos, bonusPagamentos, penalidade: penalidade.toFixed(6), penalidadeArredondada,
-    elegiveis: elegiveis.length, pontuais, pontualidade: elegiveis.length ? pontuais / elegiveis.length : null,
-    diasMedios: elegiveis.length ? elegiveis.reduce((total, item) => total + item.dias, 0) / elegiveis.length : null,
-    saldo: somar(dividas.map(item => item.saldo)), atraso: dividas.some(item => item.atraso),
-    inadimplente: dividas.some(item => item.inadimplente),
-    dividasAbertas: dividas.filter(item => item.saldo.gt(0)).length,
-    dividasCompensadas: dividas.filter(item => item.compensacoes.gt(0)).length,
-    dadosInsuficientes: dividas.some(item => item.insuficiente)
-  };
+  const total = acumulador();
+  for (const item of atendimentos) acumular(total, item, corte, versao);
+  return concluir(total);
 }
 
 export async function ranking(tx, { busca, filtro, pagina = 1, limite = 20, clienteId } = {}, corte = new Date()) {
   const clientes = await tx.cliente.findMany({ select: { id: true, nome: true, animais: { select: { nome: true } } } });
-  const atendimentos = await tx.atendimento.findMany({
-    where: { statusOperacional: 'ENTREGUE', entregueEm: { lt: corte } },
-    select: {
-      entregueEm: true, animal: { select: { clienteId: true } },
-      _count: { select: { servicos: true } },
-      divida: { include: fatosDivida }
+  const grupos = new Map(clientes.map(cliente => [cliente.id, acumulador()]));
+  const tamanho = 1000;
+  const civil = contextoCivil();
+  let ultimo = 0;
+  while (true) {
+    const atendimentos = await tx.atendimento.findMany({
+      where: { id: { gt: ultimo }, statusOperacional: 'ENTREGUE', entregueEm: { lt: corte } },
+      orderBy: { id: 'asc' }, take: tamanho,
+      select: {
+        id: true, entregueEm: true, animal: { select: { clienteId: true } },
+        _count: { select: { servicos: true } },
+        divida: { select: { vencimento: true, valorOriginal: true, ...fatosDivida } }
+      }
+    });
+    for (const item of atendimentos) {
+      acumular(grupos.get(item.animal.clienteId), item, corte, 'v2', civil);
     }
-  });
-  const grupos = new Map();
-  for (const item of atendimentos) {
-    const id = item.animal.clienteId;
-    if (!grupos.has(id)) grupos.set(id, []);
-    grupos.get(id).push(item);
+    if (atendimentos.length < tamanho) break;
+    ultimo = atendimentos.at(-1).id;
   }
   const ordem = new Intl.Collator('pt-BR', { sensitivity: 'base' });
-  const lista = clientes.map(cliente => ({ ...cliente, ...pontuar(grupos.get(cliente.id) ?? [], corte, 'v2') }))
+  const lista = clientes.map(cliente => ({ ...cliente, ...concluir(grupos.get(cliente.id)) }))
     .sort((a, b) => b.score - a.score || b.visitas - a.visitas || ordem.compare(a.nome, b.nome) || a.id - b.id)
     .map((item, i) => ({ ...item, posicao: i + 1 }));
   const metadados = { calculadoEm: corte, versaoFormula: 'v2' };

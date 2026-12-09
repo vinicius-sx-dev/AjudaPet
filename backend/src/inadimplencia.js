@@ -1,5 +1,5 @@
 import { agendarDigest, entregarDigest } from './push.js';
-import { db, mutacao, serializar } from './db.js';
+import { db, mutacao, serializar, snapshot } from './db.js';
 import { estadoDivida, fatosDivida, zero } from './indicadoresFinanceiros.js';
 import { civilBanco, classificarDivida, dataBanco, dataCivil, inicioCivil, politicaVencimento, vencimentoDe } from './vencimento.js';
 
@@ -31,7 +31,14 @@ async function* lotes(tx, corte, clienteId) {
     const lote = await tx.divida.findMany({
       where: { id: { gt: ultimo }, createdAt: { lt: corte },
         atendimento: { entregueEm: { lt: corte }, ...(clienteId && { animal: { clienteId } }) } },
-      include: { ...fatosDivida, atendimento, cobrancas: { select: { cobranca: { select: { confirmadaEm: true } } } } },
+      select: { id: true, atendimentoId: true, valorOriginal: true, vencimento: true, atendimento,
+        ajustes: { ...fatosDivida.ajustes, where: { createdAt: { lt: corte } }, take: -1 },
+        abatimentos: { ...fatosDivida.abatimentos, where: { createdAt: { lt: corte },
+          movimentacao: { createdAt: { lt: corte }, OR: [{ estornadaEm: null }, { estornadaEm: { gte: corte } }] }
+        } },
+        ...(clienteId && { cobrancas: { where: { cobranca: { confirmadaEm: { lt: corte } } }, take: 1,
+          select: { cobranca: { select: { confirmadaEm: true } } } } })
+      },
       orderBy: { id: 'asc' }, take: 75
     });
     if (!lote.length) return;
@@ -95,6 +102,22 @@ export async function relatorio(tx, { data, filtro, busca, clienteId, faixa, ord
     itens: itens.slice((pagina - 1) * limite, pagina * limite) };
 }
 
+export async function historicoRelatorios(tx, limite, cursor) {
+  const data = cursor && dataBanco(cursor.data);
+  const registros = await tx.relatorioInadimplencia.findMany({
+    ...(cursor && { where: { OR: [
+      { dataLocal: { lt: data } },
+      { dataLocal: data, versaoPolitica: { lt: cursor.versao } }
+    ] } }),
+    orderBy: [{ dataLocal: 'desc' }, { versaoPolitica: 'desc' }],
+    take: limite + 1
+  });
+  const itens = registros.slice(0, limite);
+  const ultimo = itens.at(-1);
+  return { itens, proximo: registros.length > limite
+    ? { data: civilBanco(ultimo.dataLocal), versao: ultimo.versaoPolitica } : null };
+}
+
 export async function processarInadimplencia(agora = new Date(), { dryRun = false } = {}) {
   const data = dataCivil(agora);
   const corteSnapshot = inicioCivil(data).plus({ hours: 9 }).toJSDate();
@@ -137,8 +160,12 @@ export async function processarInadimplencia(agora = new Date(), { dryRun = fals
     const chave = { dataLocal: dataBanco(data), versaoPolitica: politicaVencimento };
     const where = { dataLocal_versaoPolitica: chave };
     if (!await db.relatorioInadimplencia.findUnique({ where })) {
-      const { resumo } = await relatorio(db, { resumoApenas: true }, corteSnapshot);
-      await db.relatorioInadimplencia.upsert({ where, update: {}, create: { ...chave, corte: corteSnapshot, resumo: serializar(resumo) } });
+      const { resumo } = await snapshot(tx => relatorio(tx, { resumoApenas: true }, corteSnapshot));
+      try {
+        await db.relatorioInadimplencia.create({ data: { ...chave, corte: corteSnapshot, resumo: serializar(resumo) } });
+      } catch (erro) {
+        if (erro.code !== 'P2002' || !await db.relatorioInadimplencia.findUnique({ where })) throw erro;
+      }
     }
   }
   if (!dryRun && process.env.INADIMPLENCIA_PUSH === '1') {

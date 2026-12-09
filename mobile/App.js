@@ -8,7 +8,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Agenda, Operacional } from './src/agenda';
 import { Balanco, FecharDia, Fechamentos, Gestao } from './src/gestao';
-import { navegacaoIntegrada, PainelRota, PlanejarRota, TransportesDia } from './src/rotas';
+import { PainelRota, PlanejarRota, TransportesDia } from './src/rotas';
 import { Ranking, Score } from './src/ranking';
 import { Recorrencias, Serie, FormRecorrencia } from './src/recorrencias';
 import { Animal, Clientes, Historico, Perfil, Servicos } from './src/clientes';
@@ -115,7 +115,10 @@ function Aplicacao() {
   }, [atualizar]);
   const voltar = useCallback(() => definirPilha(atual => atual.slice(0, -1)), []);
   const expirar = useCallback(() => {
+    consultaRota.current++;
     definirRotaAtiva(null);
+    definirErroRota('');
+    definirRotaConsultada(false);
     maximizarMapa(false);
     definirToken(null);
     definirPilha([]);
@@ -155,20 +158,64 @@ function Aplicacao() {
     return () => inscricao.remove();
   }, [pagina, voltar, mapaMaximizado]);
 
-  const atualizarRota = useCallback(registro => {
-    definirRotaAtiva(anterior => registro?.status === 'ATIVA' ? {
-      ...anterior, ...registro.plano, persistida: registro.id, revisao: registro.revisao
-    } : null);
+  const consultaRota = useRef(0);
+  const [erroRota, definirErroRota] = useState('');
+  const [rotaConsultada, definirRotaConsultada] = useState(false);
+  const aplicarRota = useCallback((registro, somenteAtual = false) => {
+    definirRotaAtiva(anterior => {
+      if (somenteAtual && (!anterior || anterior.persistida !== registro?.id)) return anterior;
+      if (registro?.status !== 'ATIVA') return anterior?.persistida ? null : anterior;
+      const mesma = anterior?.persistida === registro.id;
+      if (mesma && (anterior.revisao > registro.revisao ||
+          (anterior.revisao === registro.revisao && anterior.modoNavegacao === (registro.modoNavegacao ?? anterior.modoNavegacao) &&
+            anterior.baseValida === (registro.baseValida ?? anterior.baseValida) &&
+            (anterior.enderecosInvalidos ?? []).join(',') === (registro.enderecosInvalidos ?? anterior.enderecosInvalidos ?? []).join(',')))) return anterior;
+      return { ...(mesma && { posicoes: anterior.posicoes }), ...registro.plano, retomada: !mesma || anterior?.retomada,
+        enderecosInvalidos: registro.enderecosInvalidos ?? anterior?.enderecosInvalidos ?? [],
+        persistida: registro.id, revisao: registro.revisao, baseValida: registro.baseValida ?? anterior?.baseValida,
+        modoNavegacao: registro.modoNavegacao ?? anterior?.modoNavegacao };
+    });
   }, []);
-  const recarregarRota = useCallback(async () => atualizarRota(await requisitar('/rotas/ativa')), [requisitar, atualizarRota]);
+  const recarregarRota = useCallback(async signal => {
+    const pedido = ++consultaRota.current;
+    try {
+      const registro = await requisitar('/rotas/ativa', { signal });
+      if (!signal?.aborted && pedido === consultaRota.current) {
+        aplicarRota(registro);
+        definirErroRota('');
+        definirRotaConsultada(true);
+      }
+    } catch (erro) {
+      if (!signal?.aborted && pedido === consultaRota.current) definirErroRota(erros.mensagemDaFalha(erro));
+    }
+  }, [requisitar, aplicarRota]);
+  const atualizarRota = useCallback(registro => {
+    consultaRota.current++;
+    aplicarRota(registro, true);
+    if (registro?.status === 'ATIVA' && registro.enderecosInvalidos === undefined) void recarregarRota();
+  }, [aplicarRota, recarregarRota]);
   useEffect(() => {
-    if (!token || !navegacaoIntegrada) return;
+    if (!token) return;
     const controle = new AbortController();
-    requisitar('/rotas/ativa', { signal: controle.signal })
-      .then(registro => { if (!controle.signal.aborted) atualizarRota(registro); })
-      .catch(() => {});
-    return () => controle.abort();
-  }, [token, requisitar, atualizarRota]);
+    const consultar = () => {
+      if (AppState.currentState !== 'background') void recarregarRota(controle.signal);
+    };
+    consultar();
+    const assinatura = AppState.addEventListener('change', estado => { if (estado === 'active') consultar(); });
+    const timer = setInterval(consultar, 30000);
+    return () => { controle.abort(); assinatura.remove(); clearInterval(timer); };
+  }, [token, recarregarRota]);
+
+  const calculadaEm = rotaAtiva?.calculadaEm;
+  useEffect(() => {
+    if (!calculadaEm) return;
+    const timer = setTimeout(() => definirRotaAtiva(atual => {
+      if (atual?.calculadaEm !== calculadaEm) return atual;
+      const { routeToken, mapa, linha, trechos, origem, posicoes, metros, segundos, calculadaEm: _, ...plano } = atual;
+      return plano;
+    }), Math.max(0, calculadaEm + 120000 - Date.now()));
+    return () => clearTimeout(timer);
+  }, [calculadaEm]);
 
   async function sair() {
     await desativarPush(requisitar);
@@ -239,9 +286,10 @@ function Aplicacao() {
   }
   const app = {
     requisitar, versao, atualizar, abrir, voltar, rascunho, cobrando, cobrar, atualizarRota, recarregarRota,
-    rotaEmAndamento: Boolean(rotaAtiva),
+    rotaEmAndamento: Boolean(rotaAtiva), rotaPendenteConsulta: !rotaConsultada, erroRota,
     abrirMapa: () => maximizarMapa(true),
     iniciarMapa(resultado) {
+      consultaRota.current++;
       definirRotaAtiva(resultado);
       maximizarMapa(true);
       fecharPagina();
@@ -299,8 +347,12 @@ function Aplicacao() {
           <Botao titulo="Sair da sessão" tipo="leve" onPress={() => tarefaCobranca(sair)} />
         </>}
       </ScrollView>}
-    {rotaAtiva && <PainelRota app={app} rota={rotaAtiva} maximizado={mapaMaximizado} maximizar={maximizarMapa}
-      finalizar={() => { maximizarMapa(false); definirRotaAtiva(null); atualizar(); }} />}
+    {!!erroRota && <View style={estilo.linha}>
+      <Erro mensagem={'Não foi possível atualizar a rota ativa. ' + erroRota} />
+      <Botao titulo="Atualizar rota" tipo="leve" onPress={() => recarregarRota()} />
+    </View>}
+    {rotaAtiva && <PainelRota key={rotaAtiva.persistida ?? 'local'} app={app} rota={rotaAtiva} maximizado={mapaMaximizado} maximizar={maximizarMapa}
+      finalizar={() => { consultaRota.current++; maximizarMapa(false); definirRotaAtiva(null); atualizar(); }} />}
     {!pagina && <View style={{ flexDirection: 'row', justifyContent: 'space-evenly', gap: 4, padding: 8, backgroundColor: cores.cartao, borderTopWidth: 1, borderColor: cores.marcaBorda }}>
       <Animated.View pointerEvents="none" style={{ position: 'absolute', bottom: 4, left: 8, height: 2,
         backgroundColor: cores.marca, borderRadius: 2, width: (width - 16) / abas.length,

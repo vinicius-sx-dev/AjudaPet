@@ -1,0 +1,304 @@
+Backend — npm test
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> test
+> node --test tests/*.test.js
+
+✔ bloco livre usa intervalo semiaberto (10.751286ms)
+✔ conflito carrega o intervalo e impede gravação (10.994523ms)
+✔ mover bloco preserva duração e exclui próprio ID (0.495327ms)
+✔ edição de bloco inexistente retorna 404 (0.248625ms)
+✔ entrega impede alteração do bloco (0.33806ms)
+✔ bloco ocupado impede exclusão e bloco vazio permite (0.382868ms)
+✔ inclusão registra estado AGUARDANDO (0.800077ms)
+✔ inclusão registra estado RECEBIDO (0.37808ms)
+✔ proprietário divergente e animal ausente impedem criação (0.439763ms)
+✔ bloco ausente, animal duplicado e serviço inativo impedem inclusão (4.650504ms)
+✔ editar serviços preserva snapshot antigo mesmo desativado (0.666325ms)
+✔ atendimento entregue impede edição, remoção e novo recebimento (0.545843ms)
+✔ atendimento recebido não pode ser removido e repetir recebimento mantém timestamp (0.307804ms)
+✔ receber grava timestamp e remover aguardando exclui (0.290148ms)
+✔ consulta de agenda e operacional inclui limites locais e pendências somente em hoje (40.029074ms)
+✔ dívidas calculam saldo e status sem arredondamento binário (5.461027ms)
+✔ cobertura usa maior snapshot confirmado e limita saldo não cobrado a zero (0.531862ms)
+✔ PAGAMENTO FIFO abate 60/30/0 e respeita cliente (0.943573ms)
+✔ COMPENSACAO FIFO abate 60/30/0 e respeita cliente (0.59611ms)
+✔ movimentação inválida 0.00 não grava (1.103695ms)
+✔ movimentação inválida -1.00 não grava (0.262906ms)
+✔ movimentação inválida 10.01 não grava (0.49707ms)
+✔ FIFO ignora dívida quitada e paga centavos exatos (0.459223ms)
+✔ finalização gratuita cria dívida zero e dispensa pagamento (33.421518ms)
+✔ finalização rejeita estado inválido antes de gravar (0.673356ms)
+✔ correção financeira sincroniza preço e registra motivo (0.797303ms)
+✔ estorno integral mantém original e auditoria sem substituta (0.520545ms)
+✔ correção positiva cria substituta FIFO e mantém referência (0.425251ms)
+✔ correção de movimento estornado é rejeitada (0.35816ms)
+✔ prévia inclui só dívidas abertas, abatimentos e data local (2.080238ms)
+✔ preparação persiste snapshot e confirmação repetida não regrava (0.731213ms)
+✔ financeiro agrega histórico e valida cliente (0.662429ms)
+✔ registros inexistentes e cobrança vazia são rejeitados (0.421275ms)
+✔ SCORE-01/02 visita, serviços, bônus único, visita gratuita e inatividade (3.310874ms)
+✔ SCORE-03 fronteiras de 24h, 7 e 15 dias e de saldo aberto (1.727807ms)
+✔ SCORE-04/05 parcial pondera marcos, estorno reabre e compensação não dá bônus (3.009859ms)
+✔ REP-04/05/06 conciliação por corte e estorno com substituta em outro período (1.502687ms)
+✔ FEC-01/03 meia-noite, manhã, tarde e noite têm prévia e confirmam manualmente (72.044692ms)
+✔ REC-01 calendário ISO, datas inclusivas e janela cruzando meia-noite (4.302228ms)
+✔ aplicação rejeita segredo ausente ou curto (8.717899ms)
+✔ falha inesperada retorna erro sanitizado e registra código técnico (33.766249ms)
+✔ erro Prisma P2025 mapeia status 404 (17.342687ms)
+✔ erro Prisma P2002 mapeia status 409 (3.232115ms)
+✔ erro Prisma P2003 mapeia status 409 (2.524168ms)
+✔ login sem seed retorna diagnóstico acionável (16.684525ms)
+✔ serialização preserva arrays, datas, decimais, null e valores primitivos (2.411848ms)
+✔ mutação adquire bloqueio antes do callback e mantém isolamento (1.015522ms)
+✔ mesma operação com propriedades reordenadas retorna resultado original (1.330136ms)
+✔ administrador ausente impede mutação e erro de callback não grava resultado (0.581938ms)
+✔ busca reúne cliente e animal e retorna saldo vazio (0.661017ms)
+✔ histórico usa entrega local e inclui limites do dia (18.689288ms)
+✔ histórico rejeita período invertido e cadastros ausentes (1.074971ms)
+✔ validação do atendimento exige destino único, serviços únicos e proíbe campos de auditoria (4.330421ms)
+✔ geocodificação identifica resultado parcial e ambíguo como endereço indisponível (9.308389ms)
+✔ calcular não ignora casa inválida e correção manual reaproveita o roteiro otimizado (2.207339ms)
+✔ roteamento envia preferência de tráfego e aplica limite interno antes de chamar o Google (1.537158ms)
+✔ recusa IDs duplicados, retirada sem bloco e local fora da faixa do mapa (7.049562ms)
+✔ FIN01/02 mês civil, fevereiro bissexto, virada do ano e corte inclusivo no fuso do petshop (33.39615ms)
+✔ FIN05 v2 espera vencer e mantém a fórmula histórica reproduzível (3.272987ms)
+✔ GEO02/05 município distante e latitude forçada são barrados antes de calcular (1.698201ms)
+✔ RT01 plano integrado evita Static Maps e preserva uma chamada de otimização (1.525241ms)
+✔ R04/R05 Compute Routes solicita token e preserva 12 paradas ou retorno direto (6.472072ms)
+✔ R10 abortar antes da reserva impede envio e abortar durante interrompe o fetch (1.893065ms)
+✔ R09 complementa logradouro e número com a base e recusa CEP divergente (0.58327ms)
+✔ FN-01 cursores encerram páginas exatas e preservam todos os registros até 100 (15.194147ms)
+✔ data local de São Paulo convertida em UTC, incluindo mudança histórica de horário (17.338922ms)
+✔ intervalo exige offset explícito e aceita cruzar meia-noite (2.887435ms)
+✔ valida decimal de duas casas, formato internacional e limites (0.544431ms)
+ℹ tests 68
+ℹ suites 0
+ℹ pass 68
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 676.81436
+
+Backend — npm run test:integration em MySQL 8.4.13 local
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> test:integration
+> node --env-file-if-exists=.env tests/run-integration.js
+
+.env not found. Continuing without it.
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": MySQL database "ajudapet_enderecos_test" at "127.0.0.1:33307"
+
+MySQL database ajudapet_enderecos_test created at 127.0.0.1:33307
+
+9 migrations found in prisma/migrations
+
+Applying migration `202612030001_mvp`
+Applying migration `202612070001_gestao`
+Applying migration `202612070002_recorrencias`
+Applying migration `202612070003_rotas_google`
+Applying migration `202612080001_vencimento`
+Applying migration `202612080002_inadimplencia`
+Applying migration `202612080003_petshop`
+Applying migration `202612080004_rotas_persistentes`
+Applying migration `202612080005_push`
+
+The following migration(s) have been applied:
+
+migrations/
+  └─ 202612030001_mvp/
+    └─ migration.sql
+  └─ 202612070001_gestao/
+    └─ migration.sql
+  └─ 202612070002_recorrencias/
+    └─ migration.sql
+  └─ 202612070003_rotas_google/
+    └─ migration.sql
+  └─ 202612080001_vencimento/
+    └─ migration.sql
+  └─ 202612080002_inadimplencia/
+    └─ migration.sql
+  └─ 202612080003_petshop/
+    └─ migration.sql
+  └─ 202612080004_rotas_persistentes/
+    └─ migration.sql
+  └─ 202612080005_push/
+    └─ migration.sql
+
+All migrations have been successfully applied.
+Inicialização concluída. Credenciais e catálogo existentes foram preservados.
+Inicialização concluída. Credenciais e catálogo existentes foram preservados.
+✔ AUTH-01 autenticação, erros sanitizados e sessão expirada (532.195922ms)
+✔ CAD-01 cadastro, busca, edição, vínculo e snapshot do serviço (128.742507ms)
+✔ AG-01 a AG-06 intervalos semiabertos, conflitos, agrupamento e concorrência (147.628428ms)
+✔ AG-07 a AG-12 remanejamento, fim de semana, meia-noite e histórico protegido (145.105317ms)
+✔ OP-01 a OP-05, FIN-01/02/03/07 e cenário Mariana/Carlos (280.303442ms)
+✔ FIN-04/05/06/08–14 rollback, FIFO, precisão, idempotência e ajustes (346.677451ms)
+✔ WA-01/03–07 snapshot, confirmação, cancelamento, cobertura e saldo zero (145.602738ms)
+✔ HIS-01 a HIS-03 frequência conta entrega e respeita virada de mês e ano local (108.667605ms)
+✔ APP-01 parcialmente e APP-02 API real após reinício e respostas HTTP controladas (21.196169ms)
+✔ API valida payloads malformados, limites, chave obrigatória e campos protegidos (13.43238ms)
+✔ API protege todas as áreas contra ausência de autenticação (11.407475ms)
+✔ API confirma snapshot somente do respectivo cliente e mantém isolamento financeiro (71.379239ms)
+✔ API suporta rajadas de leituras e pagamentos concorrentes preservando invariantes (236.46395ms)
+✔ API limita tentativas inválidas de login e inclui identificador e cabeçalhos (4220.747122ms)
+✔ UX AG-01: troca adjacentes de mesma duração e mantém conteúdo e ordem ao consultar (54.617367ms)
+✔ UX AG-02: mantém durações diferentes, folga e limites da janela (17.015334ms)
+✔ UX AG-03: troca não adjacentes e mantém o bloco intermediário (33.410812ms)
+✔ UX AG-04: rejeita conflito de terceiro bloco e mantém os horários (33.121396ms)
+✔ UX AG-08: protege atendimento entregue e exige o status visto no app (91.857935ms)
+✔ UX AG-09: duas trocas simultâneas com a mesma prévia só aplicam uma vez (22.669756ms)
+✔ UX AG-09: mudança de adjacência invalida a prévia (19.419765ms)
+✔ UX AG-10: falha na segunda atualização reverte a primeira no MySQL (20.153467ms)
+✔ SEC-01 rotas de gestão e séries exigem sessão e validam entradas (318.524832ms)
+✔ FEC-02/03/04 hash, retry e revisão persistem sob lock sem mudar agenda (263.102781ms)
+✔ REP-01/02/03/05/06/07 saldo as-of, entregas atravessando dias e caixa com FIFO e correção (56.706948ms)
+✔ REC-02 a REC-07 recorrências reais, concorrência, conflitos, edição, pausa e entrega com dívida (335.803166ms)
+✔ FIN/NT V2 detecta dívida vencida, persiste alerta único e encerra o caso após pagamento (120.324921ms)
+✔ NT V2 outbox deduplica digest, registra ticket e desativa token inválido com provedor simulado (78.461229ms)
+✔ FN-02 RepeatableRead conserva o saldo quando um pagamento é confirmado entre lotes (104.425385ms)
+✔ FN-01 histórico cursor inclui empate de data e ignora inserção à frente da página (18.048712ms)
+✔ seleciona bloco atual, agrupa por casa e registra apenas o que foi feito (219.839714ms)
+✔ cota mensal em MySQL bloqueia excesso mesmo com chamadas concorrentes (16.481108ms)
+✔ GEO/RT V2 confirma base, persiste uma rota ativa e mantém o pet pendente ao cancelar (45.65568ms)
+✔ R01/R05 reotimização explícita muda só pendências e rejeita revisão velha antes de calcular (70.837952ms)
+✔ R10 prazo agregado aborta o provedor e libera a resposta 504 (157.935698ms)
+ℹ tests 35
+ℹ suites 0
+ℹ pass 35
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9313.845954
+
+Reexecução de migrations no banco V2, prisma validate e prisma generate
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": MySQL database "ajudapet_base_test" at "127.0.0.1:33307"
+
+9 migrations found in prisma/migrations
+
+
+No pending migrations to apply.
+Prisma schema loaded from prisma/schema.prisma
+The schema at prisma/schema.prisma is valid 🚀
+Prisma schema loaded from prisma/schema.prisma
+
+✔ Generated Prisma Client (v6.19.3) to ./node_modules/@prisma/client in 282ms
+
+Start by importing your Prisma Client (See: https://pris.ly/d/importing-client)
+
+Tip: Need your database queries to be 1000x faster? Accelerate offers you that and more: https://pris.ly/tip-2-accelerate
+
+
+Mobile — npm test
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> ajudapet-mobile@1.0.0 test
+> npm run test:utils && npm run test:components
+
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> ajudapet-mobile@1.0.0 test:utils
+> node --test tests/*.test.cjs
+
+✔ R08 segmentos preservam as 12 casas e o retorno, com Place ID sem coordenadas (8.04947ms)
+✔ R01/R02 identidade da fila independe de renderização e chegada exige waypoint e fase (4.66732ms)
+✔ R02 fila serial não sobrepõe operação nativa e continua após erro (0.564331ms)
+✔ R11 marcadores têm identidade estável e usam apenas posições conhecidas (0.463929ms)
+✔ WhatsApp inclui DDI e escapa acentos, linhas, espaços, & e # (1.835869ms)
+✔ labels operacionais respeitam as quatro combinações independentes (0.262866ms)
+✔ local converte a meia-noite, rejeita data impossível e preserva centavos (1.340723ms)
+✔ alvos de arraste distinguem bloco, intervalo livre e animal duplicado (1.302855ms)
+✔ cliente HTTP sinaliza sessão expirada, conflito e indisponibilidade (4.781572ms)
+✔ prévia exige alvo explícito e calcula os dois horários com durações diferentes e folga (0.992677ms)
+✔ prévia recusa conflito com terceiro bloco e preserva remanejamento livre e individual (0.559674ms)
+✔ erro HTTP de formulário expõe campo conhecido e descarta mensagens técnicas (1.083434ms)
+✔ login, registro ausente e dados desatualizados têm orientação diferente (5.777383ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 328.78227
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> ajudapet-mobile@1.0.0 test:components
+> jest --runInBand
+
+
+Test Suites: 6 passed, 6 total
+Tests:       52 passed, 52 total
+Snapshots:   0 total
+Time:        5.77 s, estimated 6 s
+Ran all test suites.
+
+Expo config público sem chave — plataforma, arquitetura e plugins verificados
+{"navegacao":{"android":false,"ios":false},"plugins":["expo-secure-store",["expo-location",{"locationWhenInUsePermission":"Permita que o AjudaPet use sua localização para iniciar a rota de transporte."}],"expo-status-bar","expo-audio",["expo-build-properties",{"android":{"minSdkVersion":24},"ios":{"deploymentTarget":"17.0"}}],"./withNavigation"]}
+
+Prebuild Android sem chave; última linha indica número de PNGs
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+- Creating native directory (./android)
+✔ Created native directory
+- Updating package.json
+› Using react-native@0.88.1 instead of recommended react-native@0.88.2.
+- Updating package.json
+✔ Updated package.json | no changes
+- Running prebuild
+✔ Finished prebuild
+73
+
+Prebuild Android com chave sintética
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+- Creating native directory (./android)
+✔ Created native directory
+- Updating package.json
+› Using react-native@0.88.1 instead of recommended react-native@0.88.2.
+- Updating package.json
+✔ Updated package.json | no changes
+- Running prebuild
+✔ Finished prebuild
+73
+
+Prebuild iOS com chave sintética
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+- Creating native directory (./ios)
+✔ Created native directory
+- Updating package.json
+› Using react-native@0.88.1 instead of recommended react-native@0.88.2.
+- Updating package.json
+✔ Updated package.json | no changes
+- Running prebuild
+✔ Finished prebuild
+
+Tentativa de assembleDebug
+Downloading https://services.gradle.org/distributions/gradle-9.4.1-bin.zip
+
+Exception in thread "main" java.net.SocketException: Network is unreachable
+	at java.base/sun.nio.ch.Net.connect0(Native Method)
+	at java.base/sun.nio.ch.Net.connect(Net.java:601)
+
+npx expo install --check
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+Error: HTTP Proxy timed out
+Error: HTTP Proxy timed out
+    at ClientRequest.<anonymous> (AjudaPet/mobile/node_modules/fetch-nodeshim/dist/minifetch.js:384:17)
+
+npx expo-doctor
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+Running 20 checks on your project...
+19/20 checks passed. 1 checks failed. Possible issues detected:
+Use the --verbose flag to see more details about passed checks.
+
+✖ Validate packages against React Native Directory package metadata
+The following issues were found when validating your dependencies against React Native Directory:
+  Unsupported on New Architecture: @googlemaps/react-native-navigation-sdk
+Advice:
+Use libraries that are actively maintained and support the New Architecture. Find alternative libraries with https://reactnative.directory.
+Add packages to expo.doctor.reactNativeDirectoryCheck.exclude in package.json to selectively skip validations, if the warning is not relevant.
+
+1 check failed, indicating possible issues with the project.

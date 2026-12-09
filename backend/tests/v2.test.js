@@ -64,3 +64,86 @@ test('RT01 plano integrado evita Static Maps e preserva uma chamada de otimizaç
   assert.equal(resultado.destino.placeId, 'base');
   assert.equal(resultado.mapa, undefined);
 });
+
+test('R04/R05 Compute Routes solicita token e preserva 12 paradas ou retorno direto', async () => {
+  const { criarGoogleMaps } = await import('../src/googleMaps.js');
+  const ponto = { lat: -24.5, lng: -51.6 };
+  const chamadas = [];
+  const google = criarGoogleMaps({ env: { GOOGLE_MAPS_API_KEY: 'fixture' }, reservar: async () => {},
+    requisitar: async (_, opcoes) => {
+      const body = JSON.parse(opcoes.body);
+      chamadas.push(body);
+      assert.match(opcoes.headers['X-Goog-FieldMask'], /routes\.routeToken/);
+      const ordem = body.intermediates.map((_, i) => i).reverse();
+      return Response.json({ routes: [{ distanceMeters: 12, duration: '30s',
+        polyline: { encodedPolyline: '??' }, legs: Array.from({ length: ordem.length + 1 }, () =>
+          ({ distanceMeters: 1, duration: '1s' })),
+        ...(ordem.length && { routeToken: 'token-opaco', optimizedIntermediateWaypointIndex: ordem })
+      }] });
+    }
+  });
+  const inicial = await google.rota(ponto, ponto, Array(12).fill(ponto), { validarTrechos: true });
+  assert.deepEqual(inicial.ordem, Array.from({ length: 12 }, (_, i) => 11 - i));
+  assert.equal(inicial.routeToken, 'token-opaco');
+  const retorno = await google.rota(ponto, ponto, [], { validarTrechos: true });
+  assert.deepEqual(retorno.ordem, []);
+  assert.equal(retorno.routeToken, undefined);
+  assert.equal(chamadas[1].optimizeWaypointOrder, undefined);
+  assert.equal(chamadas.length, 2);
+});
+
+test('R10 abortar antes da reserva impede envio e abortar durante interrompe o fetch', async () => {
+  const { criarGoogleMaps } = await import('../src/googleMaps.js');
+  let reservadas = 0;
+  let enviadas = 0;
+  const google = criarGoogleMaps({ env: { GOOGLE_MAPS_API_KEY: 'fixture' }, reservar: async () => { reservadas++; },
+    requisitar: (_, { signal }) => new Promise((resolve, reject) => {
+      enviadas++;
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    })
+  });
+  const controle = new AbortController();
+  const erro = new Error('Cancelado');
+  const pendente = google.geocodificar('fixture', controle.signal);
+  await Promise.resolve();
+  controle.abort(erro);
+  await assert.rejects(pendente, erro);
+  await assert.rejects(google.geocodificar('outra', controle.signal), erro);
+  assert.equal(reservadas, 1);
+  assert.equal(enviadas, 1);
+});
+
+test('R09 complementa logradouro e número com a base e recusa CEP divergente', async () => {
+  const endereco = { municipio: 'Município Fixture', uf: 'PR', raioKm: 30, municipiosVizinhos: [] };
+  const base = { lat: -24.5, lng: -51.6, placeId: 'base', municipio: endereco.municipio,
+    pais: 'BR', uf: 'PR', numero: '50', cep: '85600001' };
+  const consultas = [];
+  const google = { configurado: true, base: 'base', geocodificar: async texto => {
+    consultas.push(texto);
+    return { ...base, placeId: texto };
+  }, rota: () => assert.fail('CEP divergente não pode calcular a rota') };
+  const retorno = await calcularRota({ tipo: 'entrega', clientes: [{ id: 1 }, { id: 2 }] }, google,
+    async () => [{ id: 1, endereco: 'Rua Um, 50', itens: [{ id: 1 }] },
+      { id: 2, endereco: 'Rua Dois, 60, 85900-002', itens: [{ id: 2 }] }], { endereco, placeId: 'base' }, true);
+  assert.ok(consultas.includes('Rua Um, 50, Município Fixture - PR, Brasil'));
+  assert.deepEqual(retorno.indisponiveis.map(item => item.id), [2]);
+});
+
+test('FN-01 cursores encerram páginas exatas e preservam todos os registros até 100', async () => {
+  const { historicoRelatorios } = await import('../src/inadimplencia.js');
+  for (const quantidade of [0, 1, 19, 20, 21, 41, 100]) {
+    const itens = Array.from({ length: quantidade }, (_, i) => ({
+      dataLocal: new Date(Date.UTC(2020, 0, 100 - i)), versaoPolitica: 'fixture'
+    }));
+    const tx = { relatorioInadimplencia: { findMany: async ({ where, take }) =>
+      itens.filter(item => !where || item.dataLocal < where.OR[0].dataLocal.lt).slice(0, take) } };
+    let resultado = await historicoRelatorios(tx, 20);
+    const recebidos = [...resultado.itens];
+    assert.equal(Boolean(resultado.proximo), quantidade > 20);
+    while (resultado.proximo) {
+      resultado = await historicoRelatorios(tx, 20, resultado.proximo);
+      recebidos.push(...resultado.itens);
+    }
+    assert.deepEqual(recebidos, itens);
+  }
+});

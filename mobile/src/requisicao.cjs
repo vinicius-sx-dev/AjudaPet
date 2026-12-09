@@ -1,13 +1,14 @@
 const { ErroVisivel, erroHttp } = require('./erros.cjs');
 
-async function requisicao(base, rota, { token, metodo = 'GET', dados, chave, expirar, signal } = {}) {
+async function requisicao(base, rota, { token, metodo = 'GET', dados, chave, expirar, signal, timeout = 20000 } = {}) {
+  if (signal?.aborted) throw new ErroVisivel('Solicitação cancelada.');
   if (!base) throw new ErroVisivel('O sistema está indisponível neste aparelho. Fale com o suporte.');
   const controle = new AbortController();
   const cancelar = () => controle.abort();
   if (signal?.aborted) cancelar();
   signal?.addEventListener('abort', cancelar);
   let expirou = false;
-  const temporizador = setTimeout(() => { expirou = true; cancelar(); }, 20000);
+  const temporizador = setTimeout(() => { expirou = true; cancelar(); }, timeout);
   try {
     let resposta;
     try {

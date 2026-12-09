@@ -73,13 +73,42 @@ export function Inadimplencia({ app, id, data }) {
 }
 
 export function RelatoriosInadimplencia({ app }) {
-  const recurso = useDados(app.requisitar, '/gestao/inadimplencia/relatorios', app.versao);
-  return <Estado recurso={recurso} vazio={recurso.dados?.length === 0 && 'Nenhum relatório diário gerado.'}>
-    {recurso.dados?.map(item => <View key={item.dataLocal} style={estilo.painel}>
-      <Texto>{dataBR(item.dataLocal)} · Corte {dataHora(item.corte)}</Texto>
-      <Texto>Vencido {reais(item.resumo.vencido.saldo)} · 7 dias ou mais {reais(item.resumo.inadimplente.saldo)}</Texto>
-    </View>)}
-  </Estado>;
+  const [cursores, definirCursores] = useState([null]);
+  const [selecionado, selecionar] = useState(null);
+  const detalhe = useDados(app.requisitar, selecionado && '/gestao/inadimplencia/relatorios/' +
+    selecionado.dataLocal.slice(0, 10) + '?' + new URLSearchParams({ versao: selecionado.versaoPolitica }), app.versao);
+  const cursor = cursores.at(-1);
+  const query = new URLSearchParams({ formato: 'cursor',
+    ...(cursor && { antes: cursor.data, versao: cursor.versao }) });
+  const recurso = useDados(app.requisitar, '/gestao/inadimplencia/relatorios?' + query, app.versao);
+  if (selecionado) return <>
+    <Botao titulo="Voltar ao histórico" tipo="leve" onPress={() => selecionar(null)} />
+    <Estado recurso={detalhe}>
+      {detalhe.dados && <>
+        <Texto>{dataBR(detalhe.dados.dataLocal)} · Corte {dataHora(detalhe.dados.corte)}</Texto>
+        {Object.entries({ receber: 'A receber', aVencer: 'A vencer', vencido: 'Vencido', inadimplente: '7 dias ou mais' })
+          .map(([chave, rotulo]) => <Texto key={chave}>{rotulo} · {reais(detalhe.dados.resumo[chave].saldo)} · {detalhe.dados.resumo[chave].clientes} clientes</Texto>)}
+      </>}
+    </Estado>
+  </>;
+  return <>
+    <Estado recurso={recurso} vazio={recurso.dados?.itens.length === 0 && 'Nenhum relatório diário gerado.'}>
+      {recurso.dados?.itens.map(item => <View key={item.dataLocal + item.versaoPolitica} style={estilo.painel}>
+        <Texto>{dataBR(item.dataLocal)} · Corte {dataHora(item.corte)}</Texto>
+        <Texto>Vencido {reais(item.resumo.vencido.saldo)} · 7 dias ou mais {reais(item.resumo.inadimplente.saldo)}</Texto>
+        <Botao titulo="Ver relatório" tipo="leve" onPress={() => selecionar(item)} />
+      </View>)}
+    </Estado>
+    <Erro mensagem={recurso.erroAtualizacao} />
+    <Texto suave>Página {cursores.length}</Texto>
+    <View style={estilo.linha}>
+      <Botao titulo="Anterior" tipo="leve" disabled={!cursor}
+        onPress={() => definirCursores(cursores.slice(0, -1))} />
+      <Botao titulo="Próxima" tipo="leve" disabled={!recurso.dados?.proximo}
+        onPress={() => definirCursores([...cursores, recurso.dados.proximo])} />
+      <Botao titulo="Atualizar" tipo="leve" onPress={recurso.recarregar} />
+    </View>
+  </>;
 }
 
 export function Notificacoes({ app }) {

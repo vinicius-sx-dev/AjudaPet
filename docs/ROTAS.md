@@ -1,23 +1,33 @@
 # Rotas de retirada e devolução
 
-## No aplicativo
+## Operação
 
-1. Em **Operacional**, na data de hoje, abra **Rota de retirada** ou **Rota de entrega**.
-2. Na retirada, o bloco em andamento fica selecionado quando tem pets aguardando retirada pelo petshop. Você também pode escolher outro bloco de hoje. As entregas incluem todos os pets já recebidos com devolução pelo petshop, inclusive de blocos anteriores.
-3. Marque as casas que deseja incluir. Até 12 podem ser selecionadas por cálculo. Escolha a localização do aparelho, o petshop configurado ou uma partida digitada.
-4. Toque em **Iniciar rota**. Se uma casa não tiver endereço localizado com precisão, o app abre o campo alternativo ao lado dela. Informe rua, número, cidade e UF, ou copie do Google Maps a latitude e longitude no formato `-24.51, -51.65`. A correção vale para essa rota. Você também pode desmarcar a casa e calcular com as demais.
-5. Use os pinos numerados e a lista de paradas. Para orientação curva a curva, toque em **Navegar**. A ação abre o Google Maps para a próxima parada na ordem escolhida. **Minimizar mapa** mantém a miniatura no AjudaPet ao usar a agenda, cadastros ou o financeiro.
-6. Confirme cada retirada ou devolução realizada. A devolução abre o formulário normal de valor final e pagamento. Você pode pular, reincluir ou finalizar a rota com pendências. Finalizar fecha o mapa. O estado dos pets continua disponível no Operacional.
-7. Em **Transportes do dia**, acessível também pelo fechamento, confira os nomes dos tutores e pets com retiradas, entregas e pendências. Os registros efetivos vêm das confirmações, inclusive quando feitas fora da rota. As pendências são calculadas com os horários disponíveis e não recuperam visitas excluídas.
+1. No **Operacional**, abra a rota de retirada ou de entrega. A retirada usa um bloco de hoje. A entrega inclui pets recebidos e ainda aguardando devolução pelo petshop.
+2. Confira o endereço do petshop em **Configurações**. Selecione até 12 casas e a partida por GPS, base ou endereço digitado. Endereços recusados podem ser corrigidos na seleção ou removidos. A correção vale para essa rota.
+3. Confira a ordem da prévia e confirme. Uma rota ativa é compartilhada pelos dispositivos autenticados. **Minimizar mapa** mantém a rota disponível ao circular pelo AjudaPet.
+4. O **GPS integrado** pede consentimento e posição atual. O app usa um token recente quando a origem e os destinos correspondem. Se o SDK rejeitar o token, ele pode calcular com a ordem aprovada e exibe **Trajeto recalculado pelo GPS**.
+5. **Google Maps externo** abre trechos consecutivos da mesma ordem, com até três intermediários por link para compatibilidade com navegador móvel. Use os controles de trecho para continuar ou navegue só até a próxima parada. Abrir ou voltar do Google Maps deixa os atendimentos como estavam.
+6. **Usar lista** permite seguir a ordem e confirmar os atendimentos sem orientação. Se geocodificação ou Routes estiverem indisponíveis, o **Operacional** continua acessível para confirmações manuais.
+7. Pular e reincluir exige confirmação do servidor. Quando a base ou o endereço de uma pendência muda, o plano sinaliza a mudança e interrompe a orientação. Confira o endereço e planeje outra rota ou resolva a pendência pela lista. A reinclusão volta à posição aprovada, inclusive quando exige retorno. **Reotimizar paradas restantes** é uma ação explícita que usa a posição atual e exclui as paradas resolvidas da nova otimização.
+8. Chegada e atendimento têm registros separados. Na chegada, confirme os pets atendidos ou use **Continuar com pendências nesta parada**. Uma confirmação parcial mantém a parada pendente. Na base, a orientação se encerra e o fechamento operacional segue manual.
 
-A rota usa a ordem otimizada pelo Google, considerando trânsito quando disponível. O fim é o endereço do petshop, quando configurado, ou a partida. O mapa no AjudaPet é uma visão de trajeto. A mini-janela funciona dentro do app. A rota em si fica apenas na sessão atual, enquanto retiradas e entregas confirmadas continuam no banco. A espécie é editável no cadastro do pet. Cadastros antigos recebem uma patinha até a edição.
+## Configuração e custos
 
-## Configuração Google Cloud
+- Configure Geocoding e Routes no projeto do backend. Habilite Static Maps se usar a prévia externa. Restrinja a chave às APIs necessárias e ao IP de saída quando disponível. `GOOGLE_MAPS_BASE_ADDRESS` preenche uma sugestão. A base confirmada no cadastro determina município, UF, municípios vizinhos e raio.
+- `MAPS_NATIVE_NAVIGATION_ENABLED=1` habilita a opção nativa. Configure chaves de desenvolvimento restritas ao pacote Android e ao SHA-1 da assinatura, ou ao bundle ID iOS. Habilite faturamento e o Navigation SDK da plataforma. Use uma nova build nativa para incorporar módulos, configurações e imagens.
+- Os tetos REST mensais padrão são 8.000 geocodificações, 4.000 chamadas de Routes e 8.000 mapas estáticos. O banco reserva tentativas atomicamente no mês UTC. Uma tentativa enviada pode ser cobrada após cancelamento. O SDK cliente tem consumo próprio fora desse contador. Otimização pode usar SKU avançada. Acompanhe cotas e alertas no Cloud Console. Alertas orçamentários informam consumo.
+- Cálculo e atualização de trajeto compartilham 10 solicitações por minuto por administrador, com até dois cálculos simultâneos por processo. O backend tem orçamento de 45 s e o cliente de 55 s. Confirme o timeout do proxy na homologação.
+- A chave de servidor e o segredo de assinatura ficam no backend. Use `GOOGLE_NAV_ANDROID_KEY` e `GOOGLE_NAV_IOS_KEY` para chaves de cliente restritas. Trate o `expo config` bruto como sensível.
 
-1. Use um projeto com faturamento habilitado e ative **Routes API**, **Geocoding API** e **Maps Static API**. Crie uma chave restrita a esses serviços. Restrinja pelo IP de saída do backend se a hospedagem usar IP fixo.
-2. Configure `GOOGLE_MAPS_API_KEY` no backend. Para assinar URLs de mapas estáticos, configure `GOOGLE_MAPS_STATIC_SECRET` com o segredo de assinatura do mesmo projeto. Não use variáveis `EXPO_PUBLIC_*` para essas credenciais. Configure `GOOGLE_MAPS_BASE_ADDRESS` com endereço completo do petshop se desejar usar a base como ponto de partida ou retorno.
-3. Aplique a migração com `npx prisma migrate deploy` no ambiente de teste e gere o cliente Prisma. Use um novo build do Expo SDK 58 se o APK anterior não tiver o módulo nativo de localização.
-4. Confirme no Google Cloud as cotas do projeto. Os tetos mensais padrão no backend são 4.000 cálculos de rotas, 8.000 geocodificações e 8.000 mapas estáticos. As variáveis `GOOGLE_MAPS_LIMITE_ROUTES`, `GOOGLE_MAPS_LIMITE_GEOCODING` e `GOOGLE_MAPS_LIMITE_STATIC` permitem reduzi-los. O contador usa mês UTC, reserva tentativas antes das chamadas e é compartilhado pelas instâncias que usam o mesmo banco. Uso de outras aplicações ou bancos no mesmo projeto não entra nesse contador. Configure também limites no Google Cloud para manter o consumo total dentro da franquia do projeto. Se a cota for atingida, o operacional permanece disponível.
-5. Valide com uma chave de teste, dois endereços completos, um endereço incompleto e um aparelho Android. Confira os pinos, a miniatura, a permissão de localização, o retorno do Google Maps, a baixa de uma retirada e a permanência de uma pendência depois de finalizar a rota.
+## Dados de localização
 
-[Preços e franquias do Google Maps](https://developers.google.com/maps/billing-and-pricing/pricing?hl=pt-br)
+- Localização é solicitada em primeiro plano para partida, orientação ou reotimização. O backend recebe pontos de partida para calcular os trechos solicitados. Histórico de localização contínua fica fora do fluxo.
+- `planoToken` autentica a prévia interna por até 15 minutos. O `routeToken` pertence ao Google e serve para orientar o trajeto. O app aceita a prévia de orientação por até dois minutos quando a posição está a menos de aproximadamente 100 m em cada eixo. O SDK pode adaptar caminhos a trânsito, bloqueios e desvios.
+- O plano durável contém a ordem, atendimentos, endereços digitados, Place IDs, coordenadas fornecidas diretamente e progresso. Geometria, imagens e tokens do provedor ficam em memória para o uso imediato. A prévia confirmada expira em dois minutos e a sessão de orientação substitui os trechos conforme necessário. Ao recuperar a rota, o app consulta o plano canônico e pode gerar nova estimativa a partir dos destinos restantes.
+- A prévia integrada desenha geometria em mapa Google. As posições dos marcadores podem vir dos pontos da prévia ou do fim dos trechos. Se a posição estiver ausente, os tipos e números continuam disponíveis na lista. Revise termos de uso, política de privacidade e atribuição na homologação.
+
+## Homologação nativa
+
+Compile Android com e sem chave de homologação e faça o percurso de 12 casas fictícias e retorno. Teste partida deslocada da prévia, pulo antes e durante orientação para a casa, reinclusão, reotimização, chegada duplicada, retirada parcial, minimização, logout e encerramento em outro aparelho. Valide até a base e verifique que o fechamento ainda exige ação manual. Capture marcadores por tipo e compare a orientação integrada com a ordem e o modo externo. Repita a verificação em build iOS quando possível.
+
+[Documentação de tokens](https://developers.google.com/maps/documentation/routes/route_token) · [Maps URLs](https://developers.google.com/maps/documentation/urls/get-started) · [Políticas de Routes](https://developers.google.com/maps/documentation/routes/policies) · [Cobrança do SDK](https://developers.google.com/maps/documentation/navigation/android-sdk/pricing)

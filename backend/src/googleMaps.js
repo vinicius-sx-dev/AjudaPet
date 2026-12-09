@@ -6,17 +6,22 @@ const indisponivel = () => erroMapas(503, 'MAPAS_INDISPONIVEL', 'O Google Maps e
 
 export function criarGoogleMaps({ env = process.env, requisitar = fetch, reservar }) {
   const chave = env.GOOGLE_MAPS_API_KEY?.trim();
-  async function chamar(servico, url, opcoes = {}) {
+  async function chamar(servico, url, opcoes = {}, signal) {
     if (!chave) throw erroMapas(503, 'MAPAS_SEM_CONFIGURACAO', 'O Google Maps ainda não foi configurado neste servidor.');
     const informado = env['GOOGLE_MAPS_LIMITE_' + servico.toUpperCase()];
     const valor = informado === undefined ? tetos[servico] : Number(informado);
     const limite = Number.isInteger(valor) && valor >= 0 ? Math.min(valor, tetos[servico]) : 0;
+    signal?.throwIfAborted();
     await reservar(servico, limite);
+    signal?.throwIfAborted();
     let resposta;
     const prazo = servico === 'routes' ? 10000 : 4500;
+    const timeout = AbortSignal.timeout(prazo);
+    const combinado = signal ? AbortSignal.any([signal, timeout]) : timeout;
     try {
-      resposta = await requisitar(url, { ...opcoes, signal: AbortSignal.timeout(prazo), redirect: 'error' });
+      resposta = await requisitar(url, { ...opcoes, signal: combinado, redirect: 'error' });
     } catch (erro) {
+      signal?.throwIfAborted();
       if (erro.name === 'TimeoutError') throw erroMapas(503, 'MAPAS_TIMEOUT', 'O Google demorou para responder. Tente novamente.');
       throw indisponivel();
     }
@@ -26,10 +31,10 @@ export function criarGoogleMaps({ env = process.env, requisitar = fetch, reserva
     return resposta;
   }
   const json = resposta => resposta.json().catch(() => { throw indisponivel(); });
-  async function geocodificar(consulta, coordenadas) {
+  async function geocodificar(consulta, coordenadas, signal) {
     const url = new URL('https://maps.googleapis.com/maps/api/geocode/json');
     url.search = new URLSearchParams({ ...consulta, ...(!coordenadas && { components: 'country:BR', region: 'br' }), language: 'pt-BR', key: chave });
-    const dados = await json(await chamar('geocoding', url));
+    const dados = await json(await chamar('geocoding', url, {}, signal));
     if (dados.status === 'ZERO_RESULTS') return null;
     if (['OVER_QUERY_LIMIT', 'OVER_DAILY_LIMIT'].includes(dados.status)) {
       throw erroMapas(429, 'MAPAS_LIMITE', 'Limite do Google Maps atingido. Tente novamente mais tarde.');
@@ -54,36 +59,40 @@ export function criarGoogleMaps({ env = process.env, requisitar = fetch, reserva
   return {
     configurado: Boolean(chave),
     base: env.GOOGLE_MAPS_BASE_ADDRESS?.trim() || '',
-    async geocodificar(endereco) {
-      return geocodificar({ address: endereco });
+    async geocodificar(endereco, signal) {
+      return geocodificar({ address: endereco }, undefined, signal);
     },
-    async geocodificarCoordenadas(ponto) {
-      return geocodificar({ latlng: ponto.lat + ',' + ponto.lng }, ponto);
+    async geocodificarCoordenadas(ponto, signal) {
+      return geocodificar({ latlng: ponto.lat + ',' + ponto.lng }, ponto, signal);
     },
-    async rota(origem, destino, paradas, { validarTrechos = false } = {}) {
+    async rota(origem, destino, paradas, { validarTrechos = false, otimizar = paradas.length > 0, signal } = {}) {
       const ponto = p => p.placeId ? { placeId: p.placeId } : { location: { latLng: { latitude: p.lat, longitude: p.lng } } };
       const resposta = await chamar('routes', 'https://routes.googleapis.com/directions/v2:computeRoutes', {
         method: 'POST', headers: {
           'Content-Type': 'application/json', 'X-Goog-Api-Key': chave,
-          'X-Goog-FieldMask': 'routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline,routes.optimizedIntermediateWaypointIndex' +
-            (validarTrechos ? ',routes.legs.distanceMeters,routes.legs.duration' : '')
+          'X-Goog-FieldMask': 'routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline' +
+            (otimizar ? ',routes.optimizedIntermediateWaypointIndex' : '') +
+            (validarTrechos ? ',routes.legs.distanceMeters,routes.legs.duration,routes.legs.endLocation,routes.routeToken' : '')
         },
         body: JSON.stringify({ origin: ponto(origem), destination: ponto(destino), intermediates: paradas.map(ponto),
-          travelMode: 'DRIVE', routingPreference: 'TRAFFIC_AWARE', optimizeWaypointOrder: true, polylineQuality: 'OVERVIEW' })
-      });
+          travelMode: 'DRIVE', routingPreference: 'TRAFFIC_AWARE', ...(otimizar && { optimizeWaypointOrder: true }), polylineQuality: 'OVERVIEW' })
+      }, signal);
       const rota = (await json(resposta)).routes?.[0];
       if (!rota?.polyline?.encodedPolyline) throw erroMapas(422, 'MAPAS_SEM_ROTA', 'O Google Maps não encontrou um trajeto de carro por essas paradas. Revise ou desmarque uma parada e recalcule.');
       if (validarTrechos && (rota.legs?.length !== paradas.length + 1 ||
           rota.legs.some(trecho => !Number.isFinite(trecho.distanceMeters) || !/^\d+(\.\d+)?s$/.test(trecho.duration)))) {
         throw erroMapas(422, 'MAPAS_TRECHOS_INVALIDOS', 'O Google retornou um trajeto incompleto. Revise as paradas.');
       }
-      const ordem = rota.optimizedIntermediateWaypointIndex ?? (paradas.length === 1 ? [0] : []);
+      if (validarTrechos && (!Number.isFinite(rota.distanceMeters) || !/^\d+(\.\d+)?s$/.test(rota.duration))) throw indisponivel();
+      const indices = rota.optimizedIntermediateWaypointIndex;
+      const ordem = !otimizar ? paradas.map((_, i) => i)
+        : paradas.length === 1 && !indices?.length ? [0] : indices ?? [];
       if (ordem.length !== paradas.length || new Set(ordem).size !== paradas.length ||
           ordem.some(i => !Number.isInteger(i) || i < 0 || i >= paradas.length)) throw indisponivel();
       return { ordem, metros: rota.distanceMeters ?? 0, segundos: Math.ceil(Number.parseFloat(rota.duration) || 0),
-        linha: rota.polyline.encodedPolyline, ...(validarTrechos && { trechos: rota.legs }) };
+        linha: rota.polyline.encodedPolyline, ...(validarTrechos && { trechos: rota.legs, routeToken: typeof rota.routeToken === 'string' ? rota.routeToken : undefined }) };
     },
-    async mapa(linha, centro, zoom) {
+    async mapa(linha, centro, zoom, signal) {
       const url = new URL('https://maps.googleapis.com/maps/api/staticmap');
       url.search = new URLSearchParams({ size: '560x360', center: centro.lat + ',' + centro.lng,
         zoom: String(zoom), scale: '1', format: 'png', language: 'pt-BR', key: chave });
@@ -95,7 +104,7 @@ export function criarGoogleMaps({ env = process.env, requisitar = fetch, reserva
         url.searchParams.set('signature', assinatura);
       }
       if (url.href.length > 16000) throw indisponivel();
-      const resposta = await chamar('static', url);
+      const resposta = await chamar('static', url, {}, signal);
       if (!resposta.headers.get('content-type')?.startsWith('image/png') ||
           resposta.headers.has('x-staticmap-api-warning')) throw indisponivel();
       return Buffer.from(await resposta.arrayBuffer()).toString('base64');

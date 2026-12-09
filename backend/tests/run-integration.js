@@ -19,6 +19,8 @@ try {
   const env = {
     ...process.env,
     DATABASE_URL: bancoTeste(process.env.TEST_DATABASE_URL),
+    INADIMPLENCIA_PUSH: '0',
+    GOOGLE_MAPS_API_KEY: '',
     ADMIN_LOGIN: 'administrador-teste',
     ADMIN_PASSWORD: 'fixture-ajudapet-sem-dados-reais',
     JWT_SECRET: randomBytes(32).toString('hex')

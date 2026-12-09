@@ -2,6 +2,10 @@ import { Prisma, PrismaClient } from '@prisma/client';
 import { createHash } from 'node:crypto';
 
 export const db = new PrismaClient();
+export function snapshot(executar) {
+  return db.$transaction(executar, { isolationLevel: 'RepeatableRead', maxWait: 5000, timeout: 15000 });
+}
+
 export class Erro extends Error {
   constructor(status, codigo, message, detalhes) {
     super(message);

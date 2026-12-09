@@ -1,0 +1,324 @@
+{
+  "financeiro": [
+    {
+      "v2": {
+        "nome": "ranking",
+        "tamanho": 1000,
+        "friaMs": 396,
+        "p50Ms": 331,
+        "p95Ms": 435,
+        "cpuP50Ms": 405,
+        "heapMiB": 42,
+        "rssMiB": 171,
+        "sql": 11,
+        "bytes": 8336,
+        "sha256": "7a86f78e754fa9bdfc32613a9f49423a146f71be795afe6798f6e33f8cdc6432"
+      },
+      "v2_1": {
+        "nome": "ranking",
+        "tamanho": 1000,
+        "friaMs": 252,
+        "p50Ms": 63,
+        "p95Ms": 71,
+        "cpuP50Ms": 69,
+        "heapMiB": 21,
+        "rssMiB": 126,
+        "sql": 12,
+        "bytes": 8336,
+        "sha256": "7a86f78e754fa9bdfc32613a9f49423a146f71be795afe6798f6e33f8cdc6432"
+      }
+    },
+    {
+      "v2": {
+        "nome": "inadimplencia",
+        "tamanho": 1000,
+        "friaMs": 191,
+        "p50Ms": 206,
+        "p95Ms": 219,
+        "cpuP50Ms": 227,
+        "heapMiB": 63,
+        "rssMiB": 190,
+        "sql": 130,
+        "bytes": 4049,
+        "sha256": "635d69671ce50e472c67ff17f4728294b0cdca2706cc4161e1da569366a1e3be"
+      },
+      "v2_1": {
+        "nome": "inadimplencia",
+        "tamanho": 1000,
+        "friaMs": 207,
+        "p50Ms": 216,
+        "p95Ms": 299,
+        "cpuP50Ms": 232,
+        "heapMiB": 42,
+        "rssMiB": 167,
+        "sql": 116,
+        "bytes": 4049,
+        "sha256": "635d69671ce50e472c67ff17f4728294b0cdca2706cc4161e1da569366a1e3be"
+      }
+    },
+    {
+      "v2": {
+        "nome": "ranking",
+        "tamanho": 10000,
+        "friaMs": 3544,
+        "p50Ms": 3106,
+        "p95Ms": 3442,
+        "cpuP50Ms": 3257,
+        "heapMiB": 92,
+        "rssMiB": 442,
+        "sql": 11,
+        "bytes": 8397,
+        "sha256": "d750458d7b48a18a5098db238ee70da9add294cb0fa297bb5e0838b2ada06a3b"
+      },
+      "v2_1": {
+        "nome": "ranking",
+        "tamanho": 10000,
+        "friaMs": 861,
+        "p50Ms": 802,
+        "p95Ms": 839,
+        "cpuP50Ms": 663,
+        "heapMiB": 65,
+        "rssMiB": 245,
+        "sql": 66,
+        "bytes": 8397,
+        "sha256": "d750458d7b48a18a5098db238ee70da9add294cb0fa297bb5e0838b2ada06a3b"
+      }
+    },
+    {
+      "v2": {
+        "nome": "inadimplencia",
+        "tamanho": 10000,
+        "friaMs": 1923,
+        "p50Ms": 1877,
+        "p95Ms": 1922,
+        "cpuP50Ms": 1778,
+        "heapMiB": 74,
+        "rssMiB": 434,
+        "sql": 1210,
+        "bytes": 4068,
+        "sha256": "f548ece169a7c298111db07a114663b8e2288f5d7544d19b86171a45d43a8627"
+      },
+      "v2_1": {
+        "nome": "inadimplencia",
+        "tamanho": 10000,
+        "friaMs": 1864,
+        "p50Ms": 1798,
+        "p95Ms": 1848,
+        "cpuP50Ms": 1694,
+        "heapMiB": 71,
+        "rssMiB": 244,
+        "sql": 1076,
+        "bytes": 4068,
+        "sha256": "f548ece169a7c298111db07a114663b8e2288f5d7544d19b86171a45d43a8627"
+      }
+    },
+    {
+      "v2": {
+        "nome": "ranking",
+        "tamanho": 50000,
+        "friaMs": 16914,
+        "p50Ms": 15439,
+        "p95Ms": 16246,
+        "cpuP50Ms": 15793,
+        "heapMiB": 257,
+        "rssMiB": 1666,
+        "sql": 12,
+        "bytes": 8448,
+        "sha256": "3089c1f92e35131a49fdf827be9cf725a83683cd3bd2f2fed48b0048f802e05e"
+      },
+      "v2_1": {
+        "nome": "ranking",
+        "tamanho": 50000,
+        "friaMs": 5305,
+        "p50Ms": 4859,
+        "p95Ms": 5510,
+        "cpuP50Ms": 2726,
+        "heapMiB": 97,
+        "rssMiB": 284,
+        "sql": 307,
+        "bytes": 8448,
+        "sha256": "3089c1f92e35131a49fdf827be9cf725a83683cd3bd2f2fed48b0048f802e05e"
+      }
+    },
+    {
+      "v2": {
+        "nome": "inadimplencia",
+        "tamanho": 50000,
+        "friaMs": 9461,
+        "p50Ms": 9683,
+        "p95Ms": 9842,
+        "cpuP50Ms": 8606,
+        "heapMiB": 107,
+        "rssMiB": 1624,
+        "sql": 6008,
+        "bytes": 4074,
+        "sha256": "244afd3febe05ff4fcdc8eb5e098ab8b26006ef3854d1c0e4d963f76b4b697ca"
+      },
+      "v2_1": {
+        "nome": "inadimplencia",
+        "tamanho": 50000,
+        "friaMs": 9377,
+        "p50Ms": 9009,
+        "p95Ms": 9374,
+        "cpuP50Ms": 7875,
+        "heapMiB": 75,
+        "rssMiB": 289,
+        "sql": 5340,
+        "bytes": 4074,
+        "sha256": "244afd3febe05ff4fcdc8eb5e098ab8b26006ef3854d1c0e4d963f76b4b697ca"
+      }
+    }
+  ],
+  "explain": {
+    "1000": {
+      "base": [
+        {
+          "f0": "1",
+          "f1": "SIMPLE",
+          "f2": "Atendimento",
+          "f3": null,
+          "f4": "range",
+          "f5": "PRIMARY,Atendimento_statusOperacional_recebidoEm_idx,Atendimento_entregueEm_idx",
+          "f6": "PRIMARY",
+          "f7": "4",
+          "f8": null,
+          "f9": "500",
+          "f10": 100,
+          "f11": "Using where"
+        }
+      ],
+      "final": [
+        {
+          "f0": "1",
+          "f1": "SIMPLE",
+          "f2": "Atendimento",
+          "f3": null,
+          "f4": "range",
+          "f5": "PRIMARY,Atendimento_statusOperacional_recebidoEm_idx,Atendimento_entregueEm_idx",
+          "f6": "PRIMARY",
+          "f7": "4",
+          "f8": null,
+          "f9": "500",
+          "f10": 100,
+          "f11": "Using where"
+        }
+      ]
+    },
+    "10000": {
+      "base": [
+        {
+          "f0": "1",
+          "f1": "SIMPLE",
+          "f2": "Atendimento",
+          "f3": null,
+          "f4": "range",
+          "f5": "PRIMARY,Atendimento_statusOperacional_recebidoEm_idx,Atendimento_entregueEm_idx",
+          "f6": "PRIMARY",
+          "f7": "4",
+          "f8": null,
+          "f9": "5000",
+          "f10": 50,
+          "f11": "Using where"
+        }
+      ],
+      "final": [
+        {
+          "f0": "1",
+          "f1": "SIMPLE",
+          "f2": "Atendimento",
+          "f3": null,
+          "f4": "range",
+          "f5": "PRIMARY,Atendimento_statusOperacional_recebidoEm_idx,Atendimento_entregueEm_idx",
+          "f6": "PRIMARY",
+          "f7": "4",
+          "f8": null,
+          "f9": "4912",
+          "f10": 49.994911193847656,
+          "f11": "Using where"
+        }
+      ]
+    },
+    "50000": {
+      "base": [
+        {
+          "f0": "1",
+          "f1": "SIMPLE",
+          "f2": "Atendimento",
+          "f3": null,
+          "f4": "range",
+          "f5": "PRIMARY,Atendimento_statusOperacional_recebidoEm_idx,Atendimento_entregueEm_idx",
+          "f6": "PRIMARY",
+          "f7": "4",
+          "f8": null,
+          "f9": "24976",
+          "f10": 25,
+          "f11": "Using where"
+        }
+      ],
+      "final": [
+        {
+          "f0": "1",
+          "f1": "SIMPLE",
+          "f2": "Atendimento",
+          "f3": null,
+          "f4": "ref",
+          "f5": "PRIMARY,Atendimento_statusOperacional_recebidoEm_idx,Atendimento_entregueEm_idx",
+          "f6": "Atendimento_statusOperacional_recebidoEm_idx",
+          "f7": "1",
+          "f8": "const",
+          "f9": "24976",
+          "f10": 25,
+          "f11": "Using index condition; Using where; Using filesort"
+        }
+      ]
+    }
+  },
+  "rotas_simuladas": {
+    "v2": [
+      {
+        "n": 1,
+        "p50Ms": 46,
+        "p95Ms": 46,
+        "geocoding": 3,
+        "routes": 1
+      },
+      {
+        "n": 3,
+        "p50Ms": 46,
+        "p95Ms": 52,
+        "geocoding": 5,
+        "routes": 1
+      },
+      {
+        "n": 12,
+        "p50Ms": 76,
+        "p95Ms": 80,
+        "geocoding": 14,
+        "routes": 1
+      }
+    ],
+    "v2_1": [
+      {
+        "n": 1,
+        "p50Ms": 36,
+        "p95Ms": 37,
+        "geocoding": 3,
+        "routes": 1
+      },
+      {
+        "n": 3,
+        "p50Ms": 36,
+        "p95Ms": 36,
+        "geocoding": 5,
+        "routes": 1
+      },
+      {
+        "n": 12,
+        "p50Ms": 66,
+        "p95Ms": 68,
+        "geocoding": 14,
+        "routes": 1
+      }
+    ]
+  }
+}

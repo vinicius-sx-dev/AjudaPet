@@ -116,8 +116,30 @@ Todas as rotas exigem JWT. O cálculo envia endereços selecionados e coordenada
 | --- | --- |
 | GET `/rotas/preparacao?tipo=retirada&blocoId=` | Blocos de hoje com retiradas, bloco atual selecionado se elegível e paradas agrupadas por cliente. `blocoId` é opcional na consulta. |
 | GET `/rotas/preparacao?tipo=entrega` | Clientes com pets recebidos e modalidade de devolução PETSHOP, inclusive de outros blocos ou dias. |
-| POST `/rotas/calcular` | `{tipo, blocoId?, origem?, clientes:[{id, endereco?}]}`. Partida e endereço alternativo aceitam texto ou objeto `{lat,lng}`. Na retirada, `blocoId` é obrigatório. São aceitas até 12 casas/250 pets. A resposta traz paradas ordenadas, destino final, distância, duração e mapa PNG em base64, ou uma lista `indisponiveis` e possíveis erros na origem/base. Uma falha de imagem mantém a sequência e retorna `mapaErro`. |
+| POST `/rotas/calcular` | `{tipo, blocoId?, origem?, clientes:[{id, endereco?}]}`. Partida e endereço alternativo aceitam texto ou objeto `{lat,lng}`. Na retirada, `blocoId` é obrigatório. São aceitas até 12 casas/250 pets. A resposta traz paradas ordenadas, destino final, distância, duração e uma prévia de mapa quando disponível, ou uma lista `indisponiveis` e possíveis erros na origem/base. Uma falha de imagem mantém a sequência e retorna `mapaErro`. |
 | GET `/rotas/situacao?ids=1,2` | Estado operacional, modalidades e valor previsto dos atendimentos informados. |
 | GET `/gestao/transportes/:data` | Clientes e pets retirados, entregues e pendentes ao corte comercial. Atualiza com os registros do Operacional. |
 
 `especie` no cadastro de animal aceita `CAO`, `GATO`, `OUTRO` ou `null`. Cadastros anteriores preservam seus dados e usam o marcador genérico até receberem a espécie.
+
+## Rotas V2.1
+
+`GET /rotas/preparacao` retorna `baseConfirmada` e `navegacao`. O cálculo é autenticado e requer base validada. `POST /rotas/calcular` aceita `integrada` como preferência e retorna `modoNavegacao` e `planoToken` na prévia bem-sucedida. O modo externo pode receber mapa estático ou erro de imagem com lista utilizável.
+
+`POST /rotas` cria a rota ativa com `planoToken` e `Idempotency-Key`. `GET /rotas/ativa` e `GET /rotas/:id` retornam o registro com `baseValida`, `enderecosInvalidos`, `modoNavegacao` e plano canônico. Planos V2 são lidos com progresso inicial implícito. O progresso e a ordem são representados no JSON existente.
+
+| Operação | Corpo e efeito |
+|---|---|
+| `PATCH /rotas/:id/paradas/:parada` | `{ revisao, pulada }`. Altera a inclusão da casa e incrementa a revisão quando muda o estado. |
+| `PATCH /rotas/:id/progresso` | `{ revisao, paradaId, acao }`, com `chegar` ou `continuar`. Use `null` para chegada à base. Continuar remove a casa da orientação atual e mantém pendências operacionais. |
+| `POST /rotas/:id/trajeto` | `{ revisao, origem: { lat, lng } }`. Mantém a ordem e devolve estimativa atual, IDs e token quando disponível. Zero casas gera retorno direto à base. |
+| `POST /rotas/:id/reotimizar` | Mesmo corpo. Reordena as pendências elegíveis e retorna o registro canônico após confirmar revisão, base e pendências. |
+| `POST /rotas/:id/finalizar` e `/cancelar` | Encerra com revisão incrementada. Repete a operação no mesmo estado de forma idempotente. |
+
+Mudanças de plano concorrentes retornam 409 para conciliação. Cálculos têm códigos distintos para endereço inválido, indisponibilidade, cota e prazo. A confirmação dos pets usa os endpoints normais de atendimento.
+
+## Consultas financeiras V2.1
+
+`GET /gestao/inadimplencia/relatorios?formato=cursor&limite=20` retorna `{ itens, proximo }`. Consulte a próxima página com `antes=<proximo.data>&versao=<proximo.versao>`. A ordem é decrescente por data civil e versão. `proximo=null` identifica a última página, inclusive com exatamente 20 itens. O contrato antigo de array continua disponível com `pagina`. O detalhe `/relatorios/:data` aceita versão opcional e retorna o snapshot gravado.
+
+Ranking, lista e detalhe da inadimplência e apuração do snapshot diário usam `RepeatableRead` e um corte por consulta. O relatório diário mantém o primeiro snapshot confirmado para a chave de data e política. O worker, ao iniciar depois das 9h, consulta o corte das 9h do dia local corrente.

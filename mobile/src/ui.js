@@ -70,19 +70,34 @@ export function Estado({ recurso, vazio, children }) {
 }
 
 const caches = new WeakMap();
+const maxCache = 512 * 1024;
+const maxResposta = 128 * 1024;
 
 export function useDados(requisitar, rota, versao) {
   if (!caches.has(requisitar)) caches.set(requisitar, new Map());
   const cache = caches.get(requisitar);
   const [resposta, setResposta] = useState(null);
   const [repetir, setRepetir] = useState(0);
-  const dados = rota ? cache.get(rota) : undefined;
+  const dados = rota ? (resposta?.cache === cache && resposta.rota === rota && resposta.valor !== undefined
+    ? resposta.valor : cache.get(rota)?.valor) : undefined;
   const geracao = useRef(0);
   function gravar(valor) {
     cache.delete(rota);
-    cache.set(rota, valor);
-    if (cache.size > 80) cache.delete(cache.keys().next().value);
-    setResposta({ cache, rota });
+    const tamanho = JSON.stringify(valor)?.length * 2;
+    if (tamanho <= maxResposta && !valor?.mapa && !valor?.linha && !valor?.routeToken) {
+      cache.set(rota, { valor, tamanho });
+      let total = [...cache.values()].reduce((soma, entrada) => soma + entrada.tamanho, 0);
+      while (cache.size > 80 || total > maxCache) {
+        const chave = cache.keys().next().value;
+        total -= cache.get(chave).tamanho;
+        cache.delete(chave);
+      }
+    }
+    setResposta({ cache, rota, valor });
+  }
+  function registrarErro(erro) {
+    setResposta(anterior => ({ cache, rota, erro: erros.mensagemDaFalha(erro),
+      valor: anterior?.cache === cache && anterior.rota === rota ? anterior.valor : undefined }));
   }
   async function conciliar() {
     const pedido = ++geracao.current;
@@ -90,7 +105,7 @@ export function useDados(requisitar, rota, versao) {
       const valor = await requisitar(rota);
       if (geracao.current === pedido) gravar(valor);
     } catch (erro) {
-      if (geracao.current === pedido) setResposta({ cache, rota, erro: erros.mensagemDaFalha(erro) });
+      if (geracao.current === pedido) registrarErro(erro);
     }
   }
   useEffect(() => {
@@ -102,7 +117,7 @@ export function useDados(requisitar, rota, versao) {
         if (!controle.signal.aborted && geracao.current === pedido) gravar(dados);
       })
       .catch(erro => {
-        if (!controle.signal.aborted && geracao.current === pedido) setResposta({ cache, rota, erro: erros.mensagemDaFalha(erro) });
+        if (!controle.signal.aborted && geracao.current === pedido) registrarErro(erro);
       });
     return () => controle.abort();
   }, [cache, requisitar, rota, versao, repetir]);
@@ -116,12 +131,15 @@ export function useEnvio(requisitar) {
   const [ocupado, setOcupado] = useState(false);
   const [falha, setFalha] = useState(null);
   const emAndamento = useRef(false);
+  const controle = useRef(null);
+  useEffect(() => () => controle.current?.abort(), []);
   async function executar(acao) {
     if (emAndamento.current) return;
     emAndamento.current = true;
+    controle.current = new AbortController();
     setOcupado(true);
     setFalha(null);
-    const enviar = async (rota, metodo, dados, idempotente = false) => {
+    const enviar = async (rota, metodo, dados, idempotente = false, opcoes) => {
       let registro;
       let chave;
       if (idempotente) {
@@ -133,19 +151,20 @@ export function useEnvio(requisitar) {
           await SecureStore.setItemAsync(registro, chave);
         }
       }
-      const resultado = await requisitar(rota, { metodo, dados, chave });
+      const resultado = await requisitar(rota, { ...opcoes, metodo, dados, chave, signal: controle.current.signal });
       if (registro) await SecureStore.deleteItemAsync(registro);
       return resultado;
     };
     try {
       return await acao(enviar);
     } catch (falha) {
-      setFalha(falha);
+      if (!controle.current.signal.aborted) setFalha(falha);
       return undefined;
     } finally {
+      controle.current = null;
       emAndamento.current = false;
       setOcupado(false);
     }
   }
-  return { executar, ocupado, campo: falha?.campo, erro: falha ? erros.mensagemDaFalha(falha) : '' };
+  return { executar, cancelar: () => controle.current?.abort(), ocupado, campo: falha?.campo, erro: falha ? erros.mensagemDaFalha(falha) : '' };
 }

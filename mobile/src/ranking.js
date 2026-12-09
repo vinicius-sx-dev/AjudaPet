@@ -42,6 +42,7 @@ export function Score({ app, id }) {
           item.diasMedios.toFixed(1).replace('.', ',') + ' dias para quitar em dinheiro' : 'Sem histórico suficiente de quitações em dinheiro.'}</Texto>
         {item.dadosInsuficientes && <Texto suave>Há dívidas sem datas suficientes para calcular os pontos financeiros.</Texto>}
         <Texto>{item.dividasAbertas} dívidas abertas · {item.dividasCompensadas} com compensação</Texto>
+        {item.versaoFormula === 'v2' && <Texto suave>O prazo vence um mês civil após a entrega. O atraso conta a partir do dia seguinte.</Texto>}
         <Texto>Saldo {formatos.reais(item.saldo)}</Texto>
       </View>
       <Botao titulo="Abrir perfil e financeiro" onPress={() => app.abrir('perfil', item.nome, { id })} />

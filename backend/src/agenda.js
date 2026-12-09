@@ -146,8 +146,11 @@ export async function buscarAtendimento(tx, id) {
 }
 
 export async function editarAtendimento(tx, id, dados) {
-  const { intervalo, blocoHorarioId, servicoIds, ...campos } = dados;
+  const { intervalo, blocoHorarioId, servicoIds, revisaoEsperada, ...campos } = dados;
   const atual = await buscarAtendimento(tx, id);
+  if (revisaoEsperada && +atual.updatedAt !== +revisaoEsperada) {
+    throw conflito('O atendimento mudou em outro aparelho. Confira a agenda atualizada.');
+  }
   if (atual.statusOperacional === 'ENTREGUE') throw conflito('Atendimento entregue só admite correção financeira.');
   if (intervalo || blocoHorarioId) {
     const bloco = await blocoDestino(tx, { intervalo, blocoHorarioId });

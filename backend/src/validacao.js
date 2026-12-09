@@ -32,7 +32,7 @@ export const novoAtendimento = objeto({
   ...camposAtendimento, animalId: id, clienteId: id.optional(),
   statusInicial: z.enum(['AGUARDANDO', 'RECEBIDO']).default('AGUARDANDO')
 }).refine(dados => Boolean(dados.blocoHorarioId) !== Boolean(dados.intervalo), 'Escolha um bloco ou um intervalo.');
-export const editarAtendimento = objeto(camposAtendimento).partial()
+export const editarAtendimento = objeto({ ...camposAtendimento, revisaoEsperada: instante }).partial()
   .refine(dados => !(dados.blocoHorarioId && dados.intervalo), 'Escolha somente um destino.');
 
 export function diaLocal(valor = hoje()) {

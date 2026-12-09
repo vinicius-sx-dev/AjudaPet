@@ -1,3 +1,4 @@
+import { dataBanco, politicaVencimento, vencimentoDe } from './vencimento.js';
 import { Prisma } from '@prisma/client';
 import { DateTime } from 'luxon';
 import { ausente, conflito, invalido } from './db.js';
@@ -83,7 +84,8 @@ export async function finalizar(tx, id, { valorFinal, pagamentoRecebido }) {
   const atendimento = await tx.atendimento.update({
     where: { id }, data: { statusOperacional: 'ENTREGUE', entregueEm: new Date(), valorFinal }
   });
-  const divida = await tx.divida.create({ data: { atendimentoId: id, valorOriginal: valorFinal, valorAtual: valorFinal } });
+  const divida = await tx.divida.create({ data: { atendimentoId: id, valorOriginal: valorFinal, valorAtual: valorFinal,
+    vencimento: dataBanco(vencimentoDe(atendimento.entregueEm)), politicaVencimento } });
   const pagamento = new Decimal(pagamentoRecebido).gt(0)
     ? await baixarFIFO(tx, clienteId, 'PAGAMENTO', pagamentoRecebido)
     : null;

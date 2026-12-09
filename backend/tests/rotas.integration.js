@@ -88,3 +88,48 @@ test('cota mensal em MySQL bloqueia excesso mesmo com chamadas concorrentes', as
   assert.equal(resultados.filter(r => r.status === 'fulfilled').length, 3);
   for (const r of resultados.filter(r => r.status === 'rejected')) assert.equal(r.reason.codigo, 'MAPAS_LIMITE');
 });
+
+test('GEO/RT V2 confirma base, persiste uma rota ativa e mantém o pet pendente ao cancelar', async () => {
+  const { assinarPlano, encerrarRota, iniciarRota, mudarParada, rotaAtiva } = await import('../src/rotaPersistente.js');
+  const { mutacao } = await import('../src/db.js');
+  const antes = provider.geocodificar;
+  const ponto = { lat: -24.5, lng: -51.6, placeId: 'fixture-place', municipio: 'Fixture',
+    uf: 'PR', pais: 'BR', cep: '85200000', numero: '12', endereco: 'Rua Fixture' };
+  provider.geocodificar = async () => ponto;
+  try {
+    const endereco = { nome: 'Petshop fixture', logradouro: 'Rua Fixture', numero: '12',
+      municipio: 'Fixture', uf: 'PR', cep: '85200-000', raioKm: 30, municipiosVizinhos: [] };
+    await chamar('/configuracoes/petshop', { auth: false, status: 401 });
+    const confirmacao = await chamar('/configuracoes/petshop/validar-endereco', { metodo: 'POST', dados: endereco });
+    const configuracao = await chamar('/configuracoes/petshop', {
+      metodo: 'PATCH', dados: { endereco, placeId: confirmacao.placeId, revisao: 0 }
+    });
+    assert.equal((await chamar('/configuracoes/petshop')).atual.revisao, configuracao.revisao);
+    const visita = await db.atendimento.findFirstOrThrow({ where: {
+      modalidadeRetirada: 'PETSHOP', statusOperacional: 'AGUARDANDO'
+    }, include: { animal: { include: { cliente: true } } } });
+    const cliente = visita.animal.cliente;
+    const { candidatos } = await import('../src/rotas.js');
+    const paradas = (await candidatos(db, 'retirada', visita.blocoHorarioId, new Date(), [cliente.id]))
+      .map(parada => ({ ...parada, ponto }));
+    const entrada = { tipo: 'retirada', blocoId: visita.blocoHorarioId };
+    const planoToken = assinarPlano(process.env.JWT_SECRET, entrada, { paradas, destino: ponto, retorno: 'Petshop' }, configuracao.revisao);
+    const iniciar = iniciarRota(process.env.JWT_SECRET);
+    const resultados = await Promise.allSettled([1, 2].map(() => mutacao(tx => iniciar(tx, undefined, { planoToken }))));
+    assert.equal(resultados.filter(item => item.status === 'fulfilled').length, 1);
+    const rota = await rotaAtiva();
+    assert.equal((await chamar('/rotas/ativa')).id, rota.id);
+    assert.deepEqual(rota.plano.destino, { placeId: ponto.placeId });
+    const pulada = await mutacao(tx => mudarParada(tx, { rota: rota.id, parada: cliente.id }, { revisao: rota.revisao, pulada: true }));
+    assert.equal(pulada.plano.paradas[0].pulada, true);
+    await assert.rejects(mutacao(tx => mudarParada(tx, { rota: rota.id, parada: cliente.id }, { revisao: rota.revisao, pulada: false })),
+      erro => erro.status === 409);
+    const cancelar = encerrarRota('CANCELADA');
+    await mutacao(tx => cancelar(tx, rota.id));
+    assert.equal((await chamar('/rotas/' + rota.id)).status, 'CANCELADA');
+    assert.equal(await rotaAtiva(), null);
+    assert.equal((await db.atendimento.findUnique({ where: { id: visita.id } })).statusOperacional, 'AGUARDANDO');
+  } finally {
+    provider.geocodificar = antes;
+  }
+});

@@ -1,3 +1,8 @@
+import { registrarDispositivo } from './push.js';
+import { assinarPlano, encerrarRota, iniciarRota, mudarParada, rotaAtiva, rotaPorId } from './rotaPersistente.js';
+import { enderecoPetshop, obterPetshop, salvarPetshop, textoEndereco, validarPetshop } from './petshop.js';
+import { relatorio } from './inadimplencia.js';
+import { dataBanco, dataCivil, politicaVencimento } from './vencimento.js';
 import express from 'express';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
@@ -122,12 +127,100 @@ export function criarApp({ segredo, log = console, googleMaps = criarGoogleMaps(
   ler('/clientes/ranking', req => snapshot(tx => ranking(tx, rankingQuery.parse(req.query))));
   ler('/clientes/:id/score', req => snapshot(tx => ranking(tx, { clienteId: parametro(req) })));
 
+  const limiteMapas = rateLimit({ windowMs: 60000, limit: 10,
+    handler: (req, res, next) => next(new Erro(429, 'MAPAS_LIMITE', 'Aguarde um minuto antes de tentar novamente.'))
+  });
+  ler('/configuracoes/petshop', async () => ({ atual: await obterPetshop(), sugestao: googleMaps.base || null }));
+  app.post('/configuracoes/petshop/validar-endereco', limiteMapas, async (req, res) => {
+    enviar(res, await validarPetshop(googleMaps, enderecoPetshop.parse(req.body)));
+  });
+  app.patch('/configuracoes/petshop', limiteMapas, async (req, res) => {
+    enviar(res, await salvarPetshop(googleMaps, objeto({
+      endereco: enderecoPetshop, placeId: texto(300), revisao: z.number().int().nonnegative()
+    }).parse(req.body)));
+  });
+  const mapasDaBase = configuracao => configuracao ? { ...googleMaps, base: textoEndereco(configuracao.endereco) } : googleMaps;
+  const navegacao = process.env.MAPS_NATIVE_NAVIGATION_ENABLED === '1';
   const filtroRota = objeto({ tipo: tipoRota, blocoId: z.coerce.number().pipe(id).optional() });
-  ler('/rotas/preparacao', req => snapshot(tx => prepararRota(tx, filtroRota.parse(req.query), googleMaps)));
+  ler('/rotas/preparacao', async req => {
+    const mapas = mapasDaBase(await obterPetshop());
+    return { ...await snapshot(tx => prepararRota(tx, filtroRota.parse(req.query), mapas)), navegacao };
+  });
   ler('/rotas/situacao', req => situacaoRota(db, idsSituacao.parse(req.query.ids)));
   app.post('/rotas/calcular', async (req, res) => {
-    enviar(res, await calcularRota(calcularSchema.parse(req.body), googleMaps));
+    const { integrada, ...entrada } = objeto({ integrada: z.boolean().optional() }).passthrough().parse(req.body);
+    const dados = calcularSchema.parse(entrada);
+    if (integrada && !navegacao) throw new Erro(503, 'NAVEGACAO_DESATIVADA', 'A navegação integrada está indisponível. Use o Operacional.');
+    const configuracao = await obterPetshop();
+    if (integrada && !configuracao) throw invalido('Confirme o endereço do petshop nas configurações.');
+    const resultado = await calcularRota(dados, mapasDaBase(configuracao), undefined, configuracao, integrada);
+    if (integrada && resultado.paradas) resultado.planoToken = assinarPlano(segredo, dados, resultado, configuracao.revisao);
+    enviar(res, resultado);
   });
+  ler('/rotas/ativa', () => rotaAtiva());
+  ler('/rotas/:id', req => rotaPorId(db, parametro(req)));
+  escrever('post', '/rotas', objeto({ planoToken: texto(31000) }), (tx, id, dados) => {
+    if (!navegacao) throw new Erro(503, 'NAVEGACAO_DESATIVADA', 'A navegação integrada está indisponível.');
+    return iniciarRota(segredo)(tx, id, dados);
+  }, { status: 201, idempotente: true });
+  escrever('patch', '/rotas/:id/paradas/:parada', objeto({ revisao: id, pulada: z.boolean() }), mudarParada, {
+    lerParametro: req => ({ rota: parametro(req), parada: id.parse(Number(req.params.parada)) })
+  });
+  escrever('post', '/rotas/:id/finalizar', undefined, encerrarRota('CONCLUIDA'));
+  escrever('post', '/rotas/:id/cancelar', undefined, encerrarRota('CANCELADA'));
+
+  const filtroInadimplencia = objeto({
+    data: dataLocal.refine(valor => valor <= dataCivil(new Date())).optional(),
+    filtro: z.enum(['VENCIDO', 'INADIMPLENTE', 'A_VENCER', 'QUITADO']).optional(),
+    faixa: z.enum(['1-6', '7-14', '15-30', '31+']).optional(),
+    ordem: z.enum(['saldo', 'atraso']).optional(), busca: texto().optional(), pagina, limite
+  });
+  ler('/gestao/inadimplencia', req => relatorio(db, filtroInadimplencia.parse(req.query)));
+  ler('/gestao/inadimplencia/clientes/:id', req => relatorio(db, { ...filtroInadimplencia.parse(req.query), clienteId: parametro(req) }));
+  ler('/gestao/inadimplencia/relatorios', req => db.relatorioInadimplencia.findMany({
+    orderBy: { dataLocal: 'desc' }, skip: (pagina.parse(req.query.pagina) - 1) * 20, take: 20
+  }));
+  ler('/gestao/inadimplencia/relatorios/:data', async req => {
+    const registro = await db.relatorioInadimplencia.findUnique({ where: { dataLocal_versaoPolitica: {
+      dataLocal: dataBanco(dataLocal.parse(req.params.data)), versaoPolitica: politicaVencimento
+    } } });
+    if (!registro) throw ausente('Relatório diário não encontrado.');
+    return registro;
+  });
+  ler('/dispositivos/push/status', () => ({ habilitado: process.env.INADIMPLENCIA_PUSH === '1' }));
+  escrever('post', '/dispositivos/push', objeto({
+    instalacao: z.uuid(), token: z.string().max(128).regex(/^(Expo|Exponent)PushToken\[[A-Za-z0-9_-]+\]$/),
+    plataforma: z.enum(['android', 'ios'])
+  }), (tx, id, dados) => {
+    if (process.env.INADIMPLENCIA_PUSH !== '1') throw new Erro(503, 'PUSH_DESATIVADO', 'O servidor ainda não envia notificações para o aparelho.');
+    return registrarDispositivo(tx, id, dados);
+  });
+  escrever('delete', '/dispositivos/push/:id', undefined, async (tx, id) => {
+    await tx.dispositivoPush.updateMany({ where: { id }, data: { ativo: false } });
+  }, { status: 204 });
+  ler('/notificacoes', async req => {
+    const { pagina: atual, limite: tamanho, naoLidas } = objeto({
+      pagina, limite, naoLidas: z.enum(['true', 'false']).optional()
+    }).parse(req.query);
+    const pendentes = { lidaEm: null, resolvidaEm: null };
+    const [totalNaoLidas, itens] = await Promise.all([
+      db.alertaInadimplencia.count({ where: pendentes }),
+      db.alertaInadimplencia.findMany({
+        where: naoLidas === 'true' ? pendentes : undefined,
+        include: { divida: { select: { atendimento: { select: {
+          animal: { select: { cliente: { select: { id: true, nome: true } } } }
+        } } } } },
+        orderBy: { id: 'desc' }, skip: (atual - 1) * tamanho, take: tamanho
+      })
+    ]);
+    return { totalNaoLidas, itens };
+  });
+  escrever('patch', '/notificacoes/:id/lida', undefined, async (tx, id) => {
+    const alerta = await tx.alertaInadimplencia.findUnique({ where: { id } });
+    if (!alerta) throw ausente('Notificação não encontrada.');
+    return alerta.lidaEm ? alerta : tx.alertaInadimplencia.update({ where: { id }, data: { lidaEm: new Date() } });
+  });
+
   ler('/gestao/transportes/:data', req => snapshot(tx => transportesDoDia(tx, dataLocal.parse(req.params.data))));
   ler('/gestao/balanco-semanal', req => snapshot(tx => balanco(tx, dataLocal.optional().parse(req.query.data))));
   const dataParametro = req => dataLocal.parse(req.params.data);

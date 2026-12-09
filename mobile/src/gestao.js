@@ -33,6 +33,8 @@ export function Gestao({ app }) {
         <Texto>Faturado {reais(recurso.dados.resumo.faturado)}</Texto>
       </View>}
     </Estado>
+    <Botao titulo="Inadimplência" tipo="leve" onPress={() => app.abrir('inadimplencia', 'Inadimplência')} />
+    <Botao titulo="Notificações de atraso" tipo="leve" onPress={() => app.abrir('notificacoes', 'Notificações de atraso')} />
     <Botao titulo="Balanço semanal" onPress={() => app.abrir('balanco', 'Balanço semanal')} />
     <Botao titulo="Fechamentos diários" tipo="leve" onPress={() => app.abrir('fechamentos', 'Fechamentos diários')} />
     <Botao titulo="Ranking" tipo="leve" onPress={() => app.abrir('ranking', 'Ranking')} />

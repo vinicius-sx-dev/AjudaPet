@@ -6,11 +6,23 @@
     "orientation": "portrait",
     "plugins": [
       "expo-secure-store",
-      ["expo-location", {
-        "locationWhenInUsePermission": "Permita que o AjudaPet use sua localização para iniciar a rota de transporte."
-      }]
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Permita que o AjudaPet use sua localização para iniciar a rota de transporte."
+        }
+      ],
+      "expo-status-bar",
+      "expo-audio",
+      "expo-build-properties",
+      "@googlemaps/react-native-navigation-sdk"
     ],
-    "android": { "package": "com.ajudapet.app" },
-    "ios": { "bundleIdentifier": "com.ajudapet.app" }
+    "android": {
+      "package": "com.ajudapet.app",
+      "softwareKeyboardLayoutMode": "resize"
+    },
+    "ios": {
+      "bundleIdentifier": "com.ajudapet.app"
+    }
   }
 }

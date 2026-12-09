@@ -1,10 +1,14 @@
+import { Feedback, useFeedback } from './src/feedback';
+import { desativarPush, PreferenciaPush, usarPush } from './src/push';
+import { Inadimplencia, Notificacoes, RelatoriosInadimplencia } from './src/inadimplencia';
+import { Petshop } from './src/petshop';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, BackHandler, KeyboardAvoidingView, Image, Linking, Platform, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, AppState, BackHandler, KeyboardAvoidingView, Image, Linking, Platform, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Agenda, Operacional } from './src/agenda';
 import { Balanco, FecharDia, Fechamentos, Gestao } from './src/gestao';
-import { PainelRota, PlanejarRota, TransportesDia } from './src/rotas';
+import { navegacaoIntegrada, PainelRota, PlanejarRota, TransportesDia } from './src/rotas';
 import { Ranking, Score } from './src/ranking';
 import { Recorrencias, Serie, FormRecorrencia } from './src/recorrencias';
 import { Animal, Clientes, Historico, Perfil, Servicos } from './src/clientes';
@@ -18,6 +22,7 @@ const { local, reais, whatsapp } = formatos;
 const marca = require('./assets/ajudapet.jpg');
 const abas = ['Agenda', 'Operacional', 'Clientes', 'Gestão'];
 const paginas = {
+  petshop: Petshop, inadimplencia: Inadimplencia, notificacoes: Notificacoes, relatoriosInadimplencia: RelatoriosInadimplencia,
   planejarRota: PlanejarRota, transportesDia: TransportesDia,
   balanco: Balanco, fechar: FecharDia, fechamentos: Fechamentos, ranking: Ranking, score: Score,
   recorrencias: Recorrencias, serie: Serie, formRecorrencia: FormRecorrencia, operacionalDia: Operacional,
@@ -29,35 +34,70 @@ function Login({ entrar, erroSessao }) {
   const [login, definirLogin] = useState('');
   const [senha, definirSenha] = useState('');
   const envio = useEnvio(api);
+  const campoSenha = useRef(null);
+  const [visivel, definirVisivel] = useState(false);
   const [tentou, definirTentou] = useState(false);
-  return <ScrollView contentContainerStyle={[estilo.pagina, { justifyContent: 'center', flexGrow: 1 }]} keyboardShouldPersistTaps="handled">
-    <View style={{ alignItems: 'center', gap: 8, marginBottom: 12 }}>
-      <Image source={marca} accessibilityIgnoresInvertColors style={{ width: 84, height: 84, borderRadius: 20 }} />
+  function enviar() {
+    definirTentou(true);
+    if (!login.trim() || !senha) return;
+    return envio.executar(async () => {
+      const resultado = await api('/auth/login', { metodo: 'POST', dados: { login, senha } });
+      await salvarSessao(resultado.token);
+      entrar(resultado.token);
+    });
+  }
+  return <ScrollView style={{ flex: 1 }} contentContainerStyle={[estilo.pagina, { flexGrow: 1 }]}
+    keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}>
+    <View style={{ alignItems: 'center', gap: 8 }}>
+      <Image source={marca} accessibilityIgnoresInvertColors style={{ width: 64, height: 64, borderRadius: 16 }} />
       <Text style={estilo.titulo}>AjudaPet</Text>
       <Texto suave>Entre com a conta administrativa do petshop.</Texto>
     </View>
-    <Campo erro={tentou && !login.trim() ? "Informe seu identificador." : undefined} rotulo="Identificador" value={login} onChangeText={definirLogin} autoCapitalize="none" editable={!envio.ocupado} />
-    <Campo erro={tentou && !senha ? "Informe sua senha." : undefined} rotulo="Senha" value={senha} onChangeText={definirSenha} secureTextEntry editable={!envio.ocupado} />
-    <Erro mensagem={envio.erro || erroSessao} />
-    <Botao titulo={envio.ocupado ? 'Entrando…' : 'Entrar'} disabled={envio.ocupado} onPress={() => {
-      definirTentou(true);
-      if (!login.trim() || !senha) return;
-      return envio.executar(async () => {
-        const resultado = await api('/auth/login', { metodo: 'POST', dados: { login, senha } });
-        await salvarSessao(resultado.token);
-        entrar(resultado.token);
-      });
-    }} />
+    <View style={estilo.painel}>
+      <Campo erro={tentou && !login.trim() ? 'Informe seu identificador.' : undefined}
+        rotulo="Identificador" value={login} onChangeText={definirLogin} autoCapitalize="none"
+        autoComplete="username" returnKeyType="next" onSubmitEditing={() => campoSenha.current?.focus()} editable={!envio.ocupado} />
+      <Campo inputRef={campoSenha} erro={tentou && !senha ? 'Informe sua senha.' : undefined}
+        rotulo="Senha" value={senha} onChangeText={definirSenha} autoComplete="current-password"
+        secureTextEntry={!visivel} returnKeyType="go" onSubmitEditing={enviar} editable={!envio.ocupado} />
+      <Botao titulo={visivel ? 'Ocultar senha' : 'Mostrar senha'} tipo="leve" onPress={() => definirVisivel(atual => !atual)} />
+      <Erro mensagem={envio.erro || erroSessao} />
+      <Botao titulo={envio.ocupado ? 'Entrando…' : 'Entrar'} disabled={envio.ocupado} onPress={enviar} />
+    </View>
   </ScrollView>;
 }
 
 function Aplicacao() {
+  const { preferencias, alternar, reduzir } = useFeedback();
+  const { width } = useWindowDimensions();
+  const deslocamento = useRef(new Animated.Value(0)).current;
+  const opacidade = useRef(new Animated.Value(1)).current;
+  const indicador = useRef(new Animated.Value(0)).current;
   const [rotaAtiva, definirRotaAtiva] = useState(null);
   const [mapaMaximizado, maximizarMapa] = useState(false);
   const [token, definirToken] = useState(null);
   const [iniciando, definirIniciando] = useState(true);
   const [erroSessao, definirErroSessao] = useState('');
   const [aba, definirAba] = useState('Agenda');
+  const [visitadas, definirVisitadas] = useState(['Agenda']);
+  function trocarAba(nome) {
+    if (nome === aba) return;
+    definirVisitadas(atuais => atuais.includes(nome) ? atuais : [...atuais, nome]);
+    if (!reduzir) {
+      deslocamento.setValue(abas.indexOf(nome) > abas.indexOf(aba) ? 12 : -12);
+      opacidade.setValue(0.7);
+      Animated.parallel([
+        Animated.timing(deslocamento, { toValue: 0, duration: 170, useNativeDriver: true }),
+        Animated.timing(opacidade, { toValue: 1, duration: 170, useNativeDriver: true })
+      ]).start();
+    }
+    definirAba(nome);
+  }
+  useEffect(() => {
+    const destino = abas.indexOf(aba) * ((width - 16) / abas.length);
+    if (reduzir) indicador.setValue(destino);
+    else Animated.timing(indicador, { toValue: destino, duration: 180, useNativeDriver: true }).start();
+  }, [aba, indicador, reduzir, width]);
   const [dia, mudarDia] = useState(() => local().slice(0, 10));
   const [pilha, definirPilha] = useState([]);
   const [versao, definirVersao] = useState(0);
@@ -79,6 +119,8 @@ function Aplicacao() {
     maximizarMapa(false);
     definirToken(null);
     definirPilha([]);
+    definirAba('Agenda');
+    definirVisitadas(['Agenda']);
     definirErroSessao('A sessão expirou. Entre novamente.');
     apagarSessao().catch(() => {});
   }, []);
@@ -105,19 +147,38 @@ function Aplicacao() {
 
   useEffect(() => {
     const inscricao = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (mapaMaximizado) { maximizarMapa(false); return true; }
       if (!pagina) return false;
       voltar();
       return true;
     });
     return () => inscricao.remove();
-  }, [pagina, voltar]);
+  }, [pagina, voltar, mapaMaximizado]);
+
+  const atualizarRota = useCallback(registro => {
+    definirRotaAtiva(anterior => registro?.status === 'ATIVA' ? {
+      ...anterior, ...registro.plano, persistida: registro.id, revisao: registro.revisao
+    } : null);
+  }, []);
+  const recarregarRota = useCallback(async () => atualizarRota(await requisitar('/rotas/ativa')), [requisitar, atualizarRota]);
+  useEffect(() => {
+    if (!token || !navegacaoIntegrada) return;
+    const controle = new AbortController();
+    requisitar('/rotas/ativa', { signal: controle.signal })
+      .then(registro => { if (!controle.signal.aborted) atualizarRota(registro); })
+      .catch(() => {});
+    return () => controle.abort();
+  }, [token, requisitar, atualizarRota]);
 
   async function sair() {
+    await desativarPush(requisitar);
     await apagarSessao();
     definirRotaAtiva(null);
     maximizarMapa(false);
     definirToken(null);
     definirPilha([]);
+    definirAba('Agenda');
+    definirVisitadas(['Agenda']);
     definirErroSessao('');
   }
 
@@ -167,11 +228,17 @@ function Aplicacao() {
     const id = ++sequenciaPaginas.current;
     definirPilha(atual => [...atual, { id, tipo, titulo, props }]);
   }
+  const abrirRelatorio = useCallback(() => {
+    const id = ++sequenciaPaginas.current;
+    maximizarMapa(false);
+    definirPilha(atual => [...atual, { id, tipo: 'inadimplencia', titulo: 'Inadimplência', props: {} }]);
+  }, []);
+  usarPush(token, requisitar, abrirRelatorio);
   function fecharPagina() {
     definirPilha(atual => atual.at(-1)?.id === pagina?.id ? atual.slice(0, -1) : atual);
   }
   const app = {
-    requisitar, versao, atualizar, abrir, voltar, rascunho, cobrando, cobrar,
+    requisitar, versao, atualizar, abrir, voltar, rascunho, cobrando, cobrar, atualizarRota, recarregarRota,
     rotaEmAndamento: Boolean(rotaAtiva),
     abrirMapa: () => maximizarMapa(true),
     iniciarMapa(resultado) {
@@ -185,7 +252,7 @@ function Aplicacao() {
     concluir() { atualizar(); fecharPagina(); }
   };
   const Tela = paginas[pagina?.tipo];
-  const TelaComDia = aba === 'Agenda' ? Agenda : Operacional;
+  const telasPrincipais = [Agenda, Operacional, Clientes, Gestao];
 
   if (iniciando) return <ActivityIndicator style={{ flex: 1 }} accessibilityLabel="Restaurando sessão" color={cores.marca} />;
   if (!token) return <Login erroSessao={erroSessao} entrar={sessao => { definirErroSessao(''); definirToken(sessao); }} />;
@@ -209,21 +276,37 @@ function Aplicacao() {
         </View>
       </View>}
     </View>
-    {pagina
-      ? <ScrollView key={pagina.id} contentContainerStyle={estilo.pagina} keyboardShouldPersistTaps="handled">
+    <Animated.View style={{ flex: 1, display: pagina ? 'none' : 'flex', opacity: opacidade,
+      transform: [{ translateX: deslocamento }] }}>
+      {abas.map((nome, i) => {
+        const Principal = telasPrincipais[i];
+        return visitadas.includes(nome) && <View key={nome} style={{ flex: 1, display: nome === aba ? 'flex' : 'none' }}
+          accessibilityElementsHidden={nome !== aba} importantForAccessibility={nome === aba ? 'auto' : 'no-hide-descendants'}>
+          <Principal app={app} dia={dia} mudarDia={mudarDia} />
+        </View>;
+      })}
+    </Animated.View>
+    {pagina && <ScrollView key={pagina.id} style={{ flex: 1 }} contentContainerStyle={estilo.pagina} keyboardShouldPersistTaps="handled"
+        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}>
         {Tela && <Tela app={app} {...pagina.props} />}
         {pagina.tipo === 'cadastro' && <Cadastro app={app} {...pagina.props} aoSalvar={fecharPagina} />}
         {pagina.tipo === 'config' && <>
+          <Botao titulo="Endereço do petshop" onPress={() => abrir('petshop', 'Endereço do petshop')} />
+          <Botao titulo={preferencias.sons ? 'Desativar sons' : 'Ativar sons'} tipo="leve" onPress={() => tarefaCobranca(() => alternar('sons'))} />
+          <Botao titulo={preferencias.vibracao ? 'Desativar vibração' : 'Ativar vibração'} tipo="leve" onPress={() => tarefaCobranca(() => alternar('vibracao'))} />
+          <PreferenciaPush app={app} />
           <Botao titulo="Catálogo de serviços" onPress={() => abrir('servicos', 'Catálogo de serviços')} />
           <Botao titulo="Sair da sessão" tipo="leve" onPress={() => tarefaCobranca(sair)} />
         </>}
-      </ScrollView>
-      : aba === 'Clientes' ? <Clientes app={app} /> : aba === 'Gestão' ? <Gestao app={app} /> : <TelaComDia app={app} dia={dia} mudarDia={mudarDia} />}
+      </ScrollView>}
     {rotaAtiva && <PainelRota app={app} rota={rotaAtiva} maximizado={mapaMaximizado} maximizar={maximizarMapa}
       finalizar={() => { maximizarMapa(false); definirRotaAtiva(null); atualizar(); }} />}
     {!pagina && <View style={{ flexDirection: 'row', justifyContent: 'space-evenly', gap: 4, padding: 8, backgroundColor: cores.cartao, borderTopWidth: 1, borderColor: cores.marcaBorda }}>
+      <Animated.View pointerEvents="none" style={{ position: 'absolute', bottom: 4, left: 8, height: 2,
+        backgroundColor: cores.marca, borderRadius: 2, width: (width - 16) / abas.length,
+        transform: [{ translateX: indicador }] }} />
       {abas.map((nome, i) => <Botao key={nome} compacto icone={['▦', '✓', '◎', '≡'][i]} titulo={nome} tipo={aba === nome ? 'primario' : 'leve'}
-        selecionado={aba === nome} onPress={() => definirAba(nome)} />)}
+        selecionado={aba === nome} onPress={() => trocarAba(nome)} />)}
     </View>}
   </>;
 }
@@ -233,7 +316,7 @@ export default function App() {
     <SafeAreaView style={{ flex: 1, backgroundColor: cores.fundo }}>
       <StatusBar style="dark" />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <Aplicacao />
+        <Feedback><Aplicacao /></Feedback>
       </KeyboardAvoidingView>
     </SafeAreaView>
   </SafeAreaProvider>;

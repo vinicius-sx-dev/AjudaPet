@@ -1,3 +1,4 @@
+import { useFeedback } from './feedback';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Alert, Animated, AppState, PanResponder, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { Botao, Campo, Erro, Estado, Texto, cores, estilo, useDados, useEnvio } from './ui';
@@ -147,10 +148,12 @@ export function Agenda({ app, dia, mudarDia }) {
   const recurso = useDados(app.requisitar, pronto ? '/agenda?data=' + dia : null, app.versao);
   const conflitos = useDados(app.requisitar, pronto ? '/recorrencias/conflitos?data=' + dia : null, app.versao);
   const envio = useEnvio(app.requisitar);
+  const { emitir } = useFeedback();
   const [arraste, definirArraste] = useState(null);
   const [hover, definirHover] = useState(null);
   const [erroArraste, definirErro] = useState('');
   const [salvando, definirSalvando] = useState(false);
+  const [movimento, definirMovimento] = useState(null);
   const [reduzido, definirReduzido] = useState(false);
   const atual = useRef(null);
   const destaqueAtual = useRef(null);
@@ -164,7 +167,19 @@ export function Agenda({ app, dia, mudarDia }) {
   const elevacao = useRef(new Animated.Value(1)).current;
   const acomodacao = useRef(new Animated.Value(0)).current;
   const epoca = useRef(0);
-  const blocos = pronto ? recurso.dados : null;
+  const blocos = useMemo(() => {
+    if (!pronto || !recurso.dados) return null;
+    if (movimento?.dia !== dia) return recurso.dados;
+    const { item, destino } = movimento;
+    return recurso.dados.map(bloco => {
+      if (bloco.id === destino) {
+        const atendimentos = bloco.atendimentos.filter(atendimento => atendimento.id !== item.id);
+        return { ...bloco, atendimentos: [...atendimentos, item] };
+      }
+      if (!bloco.atendimentos.some(atendimento => atendimento.id === item.id)) return bloco;
+      return { ...bloco, atendimentos: bloco.atendimentos.filter(atendimento => atendimento.id !== item.id) };
+    });
+  }, [pronto, recurso.dados, movimento, dia]);
   const alvos = useMemo(() => blocos ? datasDosAlvos(blocos, dia) : [], [blocos, dia]);
 
   function destinoEm(ponto, origem) {
@@ -334,7 +349,9 @@ export function Agenda({ app, dia, mudarDia }) {
         }
         return;
       }
+      emitir('encaixe');
       definirSalvando(true);
+      if (acao !== 'troca') definirMovimento({ dia, item: origem.item, destino: alvo.bloco.id });
       void envio.executar(async enviar => {
         try {
           if (acao === 'troca') {
@@ -345,11 +362,19 @@ export function Agenda({ app, dia, mudarDia }) {
               }))
             });
           } else {
-            await enviar('/atendimentos/' + origem.item.id, 'PATCH', { blocoHorarioId: alvo.bloco.id });
+            await enviar('/atendimentos/' + origem.item.id, 'PATCH', {
+              blocoHorarioId: alvo.bloco.id, revisaoEsperada: origem.item.updatedAt
+            });
           }
+          emitir('sucesso');
+        } catch (erro) {
+          emitir('erro');
+          throw erro;
         } finally {
-          app.atualizar();
-          definirSalvando(false);
+          try { await recurso.conciliar(); } finally {
+            definirMovimento(null);
+            definirSalvando(false);
+          }
         }
       });
     });

@@ -127,18 +127,22 @@ model AtendimentoServico {
 }
 
 model Divida {
-  id            Int                @id @default(autoincrement())
-  atendimentoId Int                @unique
-  atendimento   Atendimento        @relation(fields: [atendimentoId], references: [id], onDelete: Restrict)
-  valorOriginal Decimal            @db.Decimal(12, 2)
-  valorAtual    Decimal            @db.Decimal(12, 2)
-  abatimentos   Abatimento[]
-  cobrancas     CobrancaDivida[]
-  ajustes       AjusteFinanceiro[]
-  createdAt     DateTime           @default(now())
-  updatedAt     DateTime           @updatedAt
+  id                 Int                   @id @default(autoincrement())
+  atendimentoId      Int                   @unique
+  atendimento        Atendimento           @relation(fields: [atendimentoId], references: [id], onDelete: Restrict)
+  vencimento         DateTime?             @db.Date
+  politicaVencimento String?               @db.VarChar(32)
+  alertas            AlertaInadimplencia[]
+  valorOriginal      Decimal               @db.Decimal(12, 2)
+  valorAtual         Decimal               @db.Decimal(12, 2)
+  abatimentos        Abatimento[]
+  cobrancas          CobrancaDivida[]
+  ajustes            AjusteFinanceiro[]
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
 
   @@index([createdAt])
+  @@index([vencimento, id])
 }
 
 model Movimentacao {
@@ -307,4 +311,78 @@ model UsoGoogleMaps {
   total   Int
 
   @@id([mes, servico])
+}
+
+model AlertaInadimplencia {
+  id          Int       @id @default(autoincrement())
+  dividaId    Int
+  divida      Divida    @relation(fields: [dividaId], references: [id], onDelete: Restrict)
+  marco       Int
+  episodio    Int
+  createdAt   DateTime  @default(now())
+  lidaEm      DateTime?
+  resolvidaEm DateTime?
+
+  @@unique([dividaId, marco, episodio])
+  @@index([lidaEm, resolvidaEm, id])
+}
+
+model RelatorioInadimplencia {
+  dataLocal      DateTime @db.Date
+  versaoPolitica String   @db.VarChar(32)
+  corte          DateTime
+  resumo         Json
+
+  @@id([dataLocal, versaoPolitica])
+}
+
+model ConfiguracaoPetshop {
+  id        Int      @id
+  endereco  Json
+  placeId   String   @db.VarChar(300)
+  revisao   Int
+  updatedAt DateTime @updatedAt
+}
+
+model RotaTransporte {
+  id          Int        @id @default(autoincrement())
+  tipo        String     @db.VarChar(8)
+  blocoId     Int?
+  status      EstadoRota
+  revisao     Int        @default(1)
+  plano       Json
+  createdAt   DateTime   @default(now())
+  encerradaEm DateTime?
+
+  @@index([status, id])
+}
+
+enum EstadoRota {
+  ATIVA
+  CONCLUIDA
+  CANCELADA
+}
+
+model DispositivoPush {
+  id         Int                  @id @default(autoincrement())
+  instalacao String               @unique @db.VarChar(36)
+  token      String               @unique @db.VarChar(128)
+  plataforma String               @db.VarChar(7)
+  ativo      Boolean              @default(true)
+  updatedAt  DateTime             @updatedAt
+  envios     EnvioInadimplencia[]
+}
+
+model EnvioInadimplencia {
+  id            Int             @id @default(autoincrement())
+  dispositivoId Int
+  dispositivo   DispositivoPush @relation(fields: [dispositivoId], references: [id], onDelete: Restrict)
+  dataLocal     DateTime        @db.Date
+  estado        String          @db.VarChar(16)
+  tentativas    Int             @default(0)
+  proxima       DateTime
+  ticket        String?         @db.VarChar(128)
+
+  @@unique([dispositivoId, dataLocal])
+  @@index([estado, proxima])
 }

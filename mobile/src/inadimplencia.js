@@ -1,0 +1,110 @@
+import React, { useState } from 'react';
+import { View } from 'react-native';
+import { Botao, Campo, Erro, Estado, Texto, estilo, useDados, useEnvio } from './ui';
+import formatos from './formatos.cjs';
+
+const { reais, dataHora } = formatos;
+const filtros = [['VENCIDO', 'Vencido'], ['INADIMPLENTE', '7 dias ou mais'], ['A_VENCER', 'A vencer'], ['QUITADO', 'Quitado']];
+const dataBR = data => data.slice(0, 10).split('-').reverse().join('/');
+
+export function Inadimplencia({ app, id, data }) {
+  const [filtro, definirFiltro] = useState(id ? '' : 'VENCIDO');
+  const [busca, definirBusca] = useState('');
+  const [pagina, definirPagina] = useState(1);
+  const [faixa, definirFaixa] = useState('');
+  const [ordem, definirOrdem] = useState('saldo');
+  const rota = '/gestao/inadimplencia' + (id ? '/clientes/' + id : '') + '?pagina=' + pagina +
+    (data ? '&data=' + data : '') + (filtro ? '&filtro=' + filtro : '') + (faixa ? '&faixa=' + encodeURIComponent(faixa) : '') +
+    '&ordem=' + ordem + (busca.trim() ? '&busca=' + encodeURIComponent(busca.trim()) : '');
+  const recurso = useDados(app.requisitar, rota, app.versao);
+  const dados = recurso.dados;
+  return <>
+    {!id && <>
+      <Campo rotulo="Buscar tutor ou pet" value={busca} onChangeText={valor => { definirBusca(valor); definirPagina(1); }} />
+      <View style={estilo.linha}>{filtros.map(([chave, titulo]) =>
+        <Botao key={chave} titulo={titulo} tipo={filtro === chave ? 'primario' : 'leve'} selecionado={filtro === chave}
+          onPress={() => { definirFiltro(chave); definirFaixa(''); definirPagina(1); }} />)}</View>
+      {['VENCIDO', 'INADIMPLENTE'].includes(filtro) && <View style={estilo.linha}>
+        {['', '1-6', '7-14', '15-30', '31+'].map(valor => <Botao key={valor} titulo={valor ? valor + ' dias' : 'Todas as faixas'}
+          tipo={faixa === valor ? 'primario' : 'leve'} selecionado={faixa === valor}
+          onPress={() => { definirFaixa(valor); definirPagina(1); }} />)}
+      </View>}
+      <Botao tipo="leve" titulo={ordem === 'saldo' ? 'Ordenar por maior atraso' : 'Ordenar por maior saldo'}
+        onPress={() => { definirOrdem(ordem === 'saldo' ? 'atraso' : 'saldo'); definirPagina(1); }} />
+      <Botao titulo="Relatórios diários" tipo="leve" onPress={() => app.abrir('relatoriosInadimplencia', 'Relatórios diários')} />
+    </>}
+    <Estado recurso={recurso}>
+      {dados && <>
+        <View style={estilo.painel}>
+          <Texto suave>Corte em {dataHora(dados.corte)}</Texto>
+          <Texto>A receber {reais(dados.resumo.receber.saldo)} · A vencer {reais(dados.resumo.aVencer.saldo)}</Texto>
+          <Texto>Vencido {reais(dados.resumo.vencido.saldo)} · 7 dias ou mais {reais(dados.resumo.inadimplente.saldo)}</Texto>
+          <Texto suave>{dados.resumo.filtrado.clientes} clientes · {dados.resumo.filtrado.atendimentos} atendimentos · {dados.resumo.filtrado.pets} pets · {dados.resumo.filtrado.servicos} serviços</Texto>
+        </View>
+        {!dados.itens.length && <Texto suave>Nenhuma dívida nesta seleção.</Texto>}
+        {dados.itens.map(item => <View key={item.id} style={estilo.painel}>
+          <Texto>{item.nome} · {item.atendimentos} atendimentos</Texto>
+          <Texto>Vencido {reais(item.saldoVencido)} · Maior atraso {item.dias} dias</Texto>
+          {!id && <Botao titulo="Detalhar dívidas" tipo="leve" onPress={() => app.abrir('inadimplencia', item.nome, { id: item.id, data })} />}
+          {id && <>
+            {item.dividas.map(divida => <View key={divida.id} style={estilo.painel}>
+              <Texto>{divida.pet.nome} · {divida.servicos.join(', ')}</Texto>
+              <Texto>Vencimento {dataBR(divida.vencimento)} · Saldo {reais(divida.saldo)}</Texto>
+              <Texto suave>Valor {reais(divida.valor)} · Pago {reais(divida.pagamentos)} · Compensado {reais(divida.compensacoes)}</Texto>
+              <Texto suave>{divida.cobrada ? 'Cobrança confirmada' : 'Sem cobrança confirmada'}</Texto>
+            </View>)}
+            <Botao titulo="Ver cliente" tipo="leve" onPress={() => app.abrir('perfil', item.nome, { id: item.id })} />
+            {!data && Number(item.saldo) > 0 && <>
+              <Botao titulo="Registrar pagamento" onPress={() => app.abrir('financeiro', 'Registrar pagamento', {
+                titulo: 'Registrar pagamento', rota: '/clientes/' + item.id + '/pagamentos', metodo: 'POST'
+              })} />
+              <Botao titulo="Preparar cobrança" tipo="leve" disabled={app.cobrando} onPress={() => app.cobrar(item.id, item.nome)} />
+            </>}
+          </>}
+        </View>)}
+        {dados.total > 20 && <View style={estilo.linha}>
+          <Botao titulo="Anterior" tipo="leve" disabled={pagina === 1} onPress={() => definirPagina(pagina - 1)} />
+          <Texto>Página {pagina} de {Math.ceil(dados.total / 20)}</Texto>
+          <Botao titulo="Próxima" tipo="leve" disabled={pagina * 20 >= dados.total} onPress={() => definirPagina(pagina + 1)} />
+        </View>}
+      </>}
+    </Estado>
+  </>;
+}
+
+export function RelatoriosInadimplencia({ app }) {
+  const recurso = useDados(app.requisitar, '/gestao/inadimplencia/relatorios', app.versao);
+  return <Estado recurso={recurso} vazio={recurso.dados?.length === 0 && 'Nenhum relatório diário gerado.'}>
+    {recurso.dados?.map(item => <View key={item.dataLocal} style={estilo.painel}>
+      <Texto>{dataBR(item.dataLocal)} · Corte {dataHora(item.corte)}</Texto>
+      <Texto>Vencido {reais(item.resumo.vencido.saldo)} · 7 dias ou mais {reais(item.resumo.inadimplente.saldo)}</Texto>
+    </View>)}
+  </Estado>;
+}
+
+export function Notificacoes({ app }) {
+  const [pagina, definirPagina] = useState(1);
+  const recurso = useDados(app.requisitar, '/notificacoes?pagina=' + pagina, app.versao);
+  const envio = useEnvio(app.requisitar);
+  return <>
+    <Erro mensagem={envio.erro} />
+    <Estado recurso={recurso} vazio={recurso.dados?.itens.length === 0 && 'Nenhum alerta nesta página.'}>
+      {recurso.dados?.itens.map(item => {
+        const cliente = item.divida.atendimento.animal.cliente;
+        return <View key={item.id} style={estilo.painel}>
+          <Texto>{cliente.nome} · Marco de {item.marco} dias</Texto>
+          <Texto suave>{item.resolvidaEm ? 'Resolvido' : item.lidaEm ? 'Lido' : 'Novo'} · {dataHora(item.createdAt)}</Texto>
+          <Botao titulo="Ver dívidas" tipo="leve" onPress={() => app.abrir('inadimplencia', cliente.nome, { id: cliente.id })} />
+          {!item.lidaEm && <Botao titulo="Marcar como lida" tipo="leve" disabled={envio.ocupado} onPress={() => envio.executar(async enviar => {
+            await enviar('/notificacoes/' + item.id + '/lida', 'PATCH');
+            app.atualizar();
+          })} />}
+        </View>;
+      })}
+    </Estado>
+    <View style={estilo.linha}>
+      <Botao titulo="Anterior" tipo="leve" disabled={pagina === 1} onPress={() => definirPagina(pagina - 1)} />
+      <Botao titulo="Próxima" tipo="leve" disabled={recurso.dados?.itens.length !== 20} onPress={() => definirPagina(pagina + 1)} />
+    </View>
+  </>;
+}

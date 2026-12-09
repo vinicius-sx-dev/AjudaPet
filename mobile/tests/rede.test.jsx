@@ -1,3 +1,5 @@
+import React from "react";
+import { act, render } from "@testing-library/react-native";
 import * as SecureStore from 'expo-secure-store';
 import { api, lerSessao, salvarSessao, apagarSessao, lerRascunho, salvarRascunho, apagarRascunho } from '../src/api';
 import { requisicao } from '../src/requisicao.cjs';
@@ -101,4 +103,26 @@ test('formatos tratam centavos, datas e todos os rótulos operacionais', () => {
     expect(formatos.situacao({ ...item, statusOperacional: 'RECEBIDO' })).toBe(modalidade === 'PETSHOP' ? 'Retirado' : 'Recebido');
     expect(formatos.situacao({ ...item, statusOperacional: 'ENTREGUE' })).toBe(modalidade === 'PETSHOP' ? 'Devolvido' : 'Entregue');
   }
+});
+
+test('mantém a última resposta durante atualização e separa dados por endereço', async () => {
+  const { useDados, Estado } = require('../src/ui');
+  const { Text } = require('react-native');
+  let responder;
+  const requisitar = jest.fn().mockResolvedValueOnce('Segunda').mockImplementationOnce(() =>
+    new Promise(resolve => { responder = resolve; })).mockResolvedValueOnce('Terça');
+  function Tela({ rota, versao }) {
+    const recurso = useDados(requisitar, rota, versao);
+    return <Estado recurso={recurso}><Text>{recurso.dados}</Text></Estado>;
+  }
+  const tela = render(<Tela rota="/agenda?data=segunda" versao={1} />);
+  await tela.findByText('Segunda');
+  tela.rerender(<Tela rota="/agenda?data=segunda" versao={2} />);
+  expect(tela.getByText('Segunda')).toBeTruthy();
+  expect(tela.queryByLabelText('Carregando')).toBeNull();
+  tela.rerender(<Tela rota="/agenda?data=terca" versao={2} />);
+  expect(tela.queryByText('Segunda')).toBeNull();
+  await tela.findByText('Terça');
+  await act(async () => responder('Resposta obsoleta'));
+  expect(tela.queryByText('Resposta obsoleta')).toBeNull();
 });

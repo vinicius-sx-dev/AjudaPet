@@ -189,3 +189,63 @@ test('REC-02 a REC-07 recorrências reais, concorrência, conflitos, edição, p
   await post(rota + '/encerrar', { versao: retomar.versao, removerFuturos: true, confirmar: true }, 200);
   assert.equal((await item(data)).atendimentoId, existente.id);
 });
+
+test('FIN/NT V2 detecta dívida vencida, persiste alerta único e encerra o caso após pagamento', async () => {
+  const { processarInadimplencia } = await import('../src/inadimplencia.js');
+  const { cliente, animal } = await pet('V2 ' + randomUUID());
+  const visita = await post('/atendimentos', { ...dadosVisita(animal.id), statusInicial: 'RECEBIDO',
+    intervalo: janela(dataFutura(130), '09:00', '10:00') });
+  const final = await post('/atendimentos/' + visita.id + '/finalizar', { valorFinal: '100.00' }, 200);
+  assert.ok(final.divida.vencimento);
+  await db.divida.update({ where: { id: final.divida.id }, data: { vencimento: new Date('2024-01-31T00:00:00Z') } });
+  const agora = new Date(Date.now() + 2000);
+  await Promise.all([processarInadimplencia(agora), processarInadimplencia(agora)]);
+  const where = { dividaId: final.divida.id };
+  const alertas = await db.alertaInadimplencia.findMany({ where });
+  assert.equal(alertas.length, 1);
+  await chamar('/notificacoes', { auth: null, status: 401 });
+  const relat = await chamar('/gestao/inadimplencia/clientes/' + cliente.id);
+  assert.equal(relat.itens[0].dividas[0].situacao, 'INADIMPLENTE');
+  assert.equal(relat.resumo.inadimplente.saldo, '100.00');
+  await chamar('/notificacoes/' + alertas[0].id + '/lida', { metodo: 'PATCH' });
+  const lida = await db.alertaInadimplencia.findUnique({ where: { id: alertas[0].id } });
+  assert.ok(lida.lidaEm);
+  assert.equal(lida.resolvidaEm, null);
+  await post('/clientes/' + cliente.id + '/pagamentos', { valor: '40.00' });
+  assert.equal((await chamar('/gestao/inadimplencia/clientes/' + cliente.id)).itens[0].saldo, '60.00');
+  await post('/clientes/' + cliente.id + '/pagamentos', { valor: '60.00' });
+  await processarInadimplencia(new Date(Date.now() + 3000));
+  assert.equal(await db.alertaInadimplencia.count({ where: { ...where, resolvidaEm: null } }), 0);
+});
+
+test('NT V2 outbox deduplica digest, registra ticket e desativa token inválido com provedor simulado', async () => {
+  const { mutacao } = await import('../src/db.js');
+  const { registrarDispositivo, agendarDigest, entregarDigest } = await import('../src/push.js');
+  const { dataCivil, inicioCivil } = await import('../src/vencimento.js');
+  const base = inicioCivil(dataCivil(new Date())).plus({ hours: 10 }).toJSDate();
+  const { cliente, animal } = await pet('Push ' + randomUUID());
+  const visita = await post('/atendimentos', { ...dadosVisita(animal.id), statusInicial: 'RECEBIDO',
+    intervalo: janela(dataFutura(131), '09:00', '10:00') });
+  const final = await post('/atendimentos/' + visita.id + '/finalizar', { valorFinal: '100.00' }, 200);
+  await db.alertaInadimplencia.create({ data: { dividaId: final.divida.id, episodio: 0, marco: 7, createdAt: base } });
+  const dispositivo = await mutacao(tx => registrarDispositivo(tx, null, {
+    instalacao: randomUUID(), token: 'ExponentPushToken[fixture]', plataforma: 'android'
+  }));
+  await Promise.all([mutacao(tx => agendarDigest(tx, base)), mutacao(tx => agendarDigest(tx, base))]);
+  assert.equal(await db.envioInadimplencia.count({ where: { dispositivoId: dispositivo.id } }), 1);
+  const chamadas = [];
+  await entregarDigest(base, async (url, opcoes) => {
+    chamadas.push(url);
+    const dados = JSON.parse(opcoes.body);
+    assert.equal(dados.body, 'Há pagamentos em atraso para revisar.');
+    assert.equal(dados.body.includes(cliente.nome), false);
+    return Response.json({ data: { status: 'ok', id: 'ticket-fixture' } });
+  });
+  await entregarDigest(new Date(+base + 20 * 60000), async (url, opcoes) => {
+    chamadas.push(url);
+    assert.deepEqual(JSON.parse(opcoes.body), { ids: ['ticket-fixture'] });
+    return Response.json({ data: { 'ticket-fixture': { status: 'error', details: { error: 'DeviceNotRegistered' } } } });
+  });
+  assert.equal(chamadas.length, 2);
+  assert.equal((await db.dispositivoPush.findUnique({ where: { id: dispositivo.id } })).ativo, false);
+});

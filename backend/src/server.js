@@ -1,3 +1,4 @@
+import { iniciarInadimplencia } from './inadimplencia.js';
 import { criarApp } from './app.js';
 import { iniciarRecorrencias } from './recorrencias.js';
 import { db } from './db.js';
@@ -9,14 +10,16 @@ try {
   const app = criarApp({ segredo: process.env.JWT_SECRET });
   await db.$connect();
   const pararRecorrencias = process.env.RECORRENCIAS_WORKER === '0' ? async () => {} : iniciarRecorrencias();
+  const pararInadimplencia = process.env.INADIMPLENCIA_WORKER === '1' ? iniciarInadimplencia() : async () => {};
+  const pararWorkers = () => Promise.all([pararRecorrencias(), pararInadimplencia()]);
   const servidor = app.listen(porta, '0.0.0.0', () => console.log(`AjudaPet na porta ${porta}.`));
   servidor.on('error', erro => {
     console.error({ evento: 'listen', codigo: erro.code });
     process.exitCode = 1;
-    void pararRecorrencias().then(() => db.$disconnect());
+    void pararWorkers().then(() => db.$disconnect());
   });
   for (const sinal of ['SIGINT', 'SIGTERM']) {
-    process.once(sinal, () => servidor.close(async () => { await pararRecorrencias(); await db.$disconnect(); }));
+    process.once(sinal, () => servidor.close(async () => { await pararWorkers(); await db.$disconnect(); }));
   }
 } catch (erro) {
   console.error({ evento: 'inicializacao', diagnostico: erro.errorCode ?? erro.code ?? erro.name,

@@ -55,3 +55,20 @@ test('paradas distinguem gatos, múltiplos cães, espécies diferentes e cadastr
   expect(iconeParada([{ especie: 'CAO' }, { especie: 'OUTRO' }]).icone).toBe('🐶🐾');
   expect(iconeParada([{}]).icone).toBe('🐾');
 });
+
+test('rota integrada persistida exibe cancelamento na miniatura e aguarda o servidor', async () => {
+  const app = appCom(async (url) => url.includes('/situacao') ?
+    [{ id: 3, statusOperacional: 'AGUARDANDO', modalidadeRetirada: 'PETSHOP' }] : {});
+  const rota = { tipo: 'retirada', persistida: 6, revisao: 1, paradas: [{ ...cliente, ponto }], destino: ponto };
+  const finalizar = jest.fn();
+  const alerta = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  try {
+    const tela = render(<PainelRota {...{ app, rota, finalizar }} maximizar={jest.fn()} maximizado={false} />);
+    await tela.findByText('Próxima parada · Tutor da Nina');
+    fireEvent.press(tela.getByRole('button', { name: 'Cancelar rota' }));
+    expect(finalizar).not.toHaveBeenCalled();
+    alerta.mock.calls[0][2].find(botao => botao.text === 'Cancelar rota').onPress();
+    await waitFor(() => expect(finalizar).toHaveBeenCalledTimes(1));
+    expect(app.requisitar).toHaveBeenLastCalledWith('/rotas/6/cancelar', expect.objectContaining({ metodo: 'POST' }));
+  } finally { alerta.mockRestore(); }
+});

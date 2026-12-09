@@ -1,3 +1,4 @@
+import { naArea } from './petshop.js';
 import { z } from 'zod';
 import { DateTime } from 'luxon';
 import { db, conflito, mutacao } from './db.js';
@@ -119,7 +120,7 @@ export function enquadrar(linha, pontos) {
   return { centro, zoom, pinos };
 }
 
-export async function calcularRota({ tipo, blocoId, origem, clientes }, google, buscar = candidatos) {
+export async function calcularRota({ tipo, blocoId, origem, clientes }, google, buscar = candidatos, configuracao = null, integrada = false) {
   if (!google.configurado) throw erroMapas(503, 'MAPAS_SEM_CONFIGURACAO', 'O Google Maps ainda não foi configurado neste servidor.');
   const ids = clientes.map(item => item.id);
   const registros = await buscar(db, tipo, blocoId, new Date(), ids);
@@ -129,20 +130,34 @@ export async function calcularRota({ tipo, blocoId, origem, clientes }, google, 
   const porId = new Map(registros.map(item => [item.id, item]));
   if (clientes.some(c => !porId.has(c.id))) throw conflito('Há paradas que mudaram desde a seleção. Atualize a lista de clientes.');
   const consultas = new Map();
-  const resolver = local => {
-    if (!local) return Promise.resolve(null);
-    if (typeof local !== 'string') return Promise.resolve(local);
+  const enderecoBase = google.base;
+  const base = enderecoBase ? await google.geocodificar(enderecoBase) : null;
+  if (configuracao && base?.placeId !== configuracao.placeId) {
+    throw erroMapas(422, 'ENDERECO_BASE_ALTERADO', 'O ponto da base mudou. Valide e confirme o endereço novamente.');
+  }
+  const permitido = ponto => !configuracao || Boolean(base && naArea(ponto, base, configuracao.endereco));
+  const resolver = async local => {
+    if (!local) return null;
+    if (typeof local !== 'string') {
+      if (!configuracao) return local;
+      const ponto = await google.geocodificarCoordenadas(local);
+      return permitido(ponto) ? ponto : null;
+    }
     if (!consultas.has(local)) consultas.set(local, google.geocodificar(local));
-    return consultas.get(local);
+    const ponto = await consultas.get(local);
+    const cep = local.match(/\b\d{5}-?\d{3}\b/)?.[0];
+    return permitido(ponto) && (!configuracao || !cep || cep.replace(/\D/g, '') === ponto?.cep?.replace(/\D/g, '')) ? ponto : null;
   };
-  const [comeco, base, resolvidos] = await Promise.all([
-    resolver(origem ?? google.base), resolver(google.base),
-    Promise.all(clientes.map(async ({ id, endereco }) => {
+  if (enderecoBase) consultas.set(enderecoBase, Promise.resolve(base));
+  const comeco = await resolver(origem ?? enderecoBase);
+  const resolvidos = [];
+  for (let i = 0; i < clientes.length; i += 3) {
+    resolvidos.push(...await Promise.all(clientes.slice(i, i + 3).map(async ({ id, endereco }) => {
       const cliente = porId.get(id);
       const ponto = await resolver(endereco ?? cliente.endereco);
       return { ...cliente, ponto };
-    }))
-  ]);
+    })));
+  }
   const indisponiveis = resolvidos.filter(item => !item.ponto).map(({ id, nome, endereco }) => ({
     id, nome, endereco, motivo: 'Endereço sem resultado preciso no Google Maps. Informe o endereço completo ou cole as coordenadas do local.'
   }));
@@ -152,8 +167,10 @@ export async function calcularRota({ tipo, blocoId, origem, clientes }, google, 
   };
   if (indisponiveis.length || !comeco || (google.base && !base)) return { indisponiveis, ...erros };
   const fim = base ?? comeco;
-  const rota = await google.rota(comeco, fim, resolvidos.map(item => item.ponto));
+  const rota = await google.rota(comeco, fim, resolvidos.map(item => item.ponto), { validarTrechos: integrada });
   const paradas = rota.ordem.map(i => resolvidos[i]);
+  if (integrada) return { tipo, origem: comeco, paradas, destino: fim,
+    retorno: 'Petshop', metros: rota.metros, segundos: rota.segundos, linha: rota.linha, trechos: rota.trechos };
   const quadro = enquadrar(rota.linha, [...paradas.map(item => item.ponto), comeco, fim]);
   let mapa;
   let mapaErro;

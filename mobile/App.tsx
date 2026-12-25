@@ -4,11 +4,14 @@ import { Inadimplencia, Notificacoes, RelatoriosInadimplencia } from './src/inad
 import { Petshop } from './src/petshop';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ComponentType } from 'react';
 import {
-  ActivityIndicator, Animated, AppState, BackHandler, KeyboardAvoidingView, Image, Linking, PanResponder, Platform, ScrollView, Text, TextInput, View,
-  useWindowDimensions
+  ActivityIndicator, Animated, AppState, BackHandler, KeyboardAvoidingView, Linking, PanResponder, Platform, ScrollView, Text, TextInput, View
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import { useFonts } from 'expo-font';
+import { Gabarito_600SemiBold } from '@expo-google-fonts/gabarito/600SemiBold';
+import { Gabarito_700Bold } from '@expo-google-fonts/gabarito/700Bold';
+import { fontes } from './src/theme';
 import { Agenda, Operacional } from './src/agenda';
 import { Balanco, FecharDia, Fechamentos, Gestao } from './src/gestao';
 import { PainelRota, PlanejarRota, TransportesDia } from './src/rotas';
@@ -17,8 +20,12 @@ import { Recorrencias, Serie, FormRecorrencia } from './src/recorrencias';
 import { Animal, Clientes, Cobranca, Historico, Perfil, Servicos } from './src/clientes';
 import { Cadastro, FormAtendimento, FormBloco, FormEntrega, FormFinanceiro, FormServico } from './src/formularios';
 import { api, apagarRascunho, apagarSessao, lerRascunho, lerSessao, salvarRascunho, salvarSessao } from './src/api';
-import { Botao, Campo, Erro, Texto, cores, estilo, useEnvio } from './src/ui';
+import { Botao, Campo, Erro, Grupo, Item, Texto, cores, estilo, useEnvio } from './src/ui';
 import { ErroVisivel, mensagemDaFalha } from './src/erros';
+import { BarraAbas, abas } from './src/barra';
+import { Ajuda, AjudaAba, TopicoAjuda } from './src/ajuda';
+import { temAjuda } from './src/ajudaConteudo';
+import { Mascote } from './src/marca';
 import { abaDoGesto, gestoHorizontal, type Aba } from './src/gestos';
 import { local, reais, whatsapp } from './src/formatos';
 
@@ -29,11 +36,10 @@ import type {
 type TipoPagina = keyof Paginas;
 interface PaginaAberta { id: number; tipo: TipoPagina; titulo: string; props: object }
 
-const marca = require('./assets/ajudapet.jpg');
-const abas: Aba[] = ['Agenda', 'Operacional', 'Clientes', 'Gestão'];
+const ordemAbas = abas.map(item => item.nome);
 // abrir() garante que cada tipo recebe as próprias props, por isso a tabela pode ser genérica aqui.
 const paginas: Partial<Record<TipoPagina, ComponentType<any>>> = {
-  cobranca: Cobranca, petshop: Petshop, inadimplencia: Inadimplencia, notificacoes: Notificacoes, relatoriosInadimplencia: RelatoriosInadimplencia,
+  ajudaTopico: TopicoAjuda, ajudaAba: AjudaAba, cobranca: Cobranca, petshop: Petshop, inadimplencia: Inadimplencia, notificacoes: Notificacoes, relatoriosInadimplencia: RelatoriosInadimplencia,
   planejarRota: PlanejarRota, transportesDia: TransportesDia,
   balanco: Balanco, fechar: FecharDia, fechamentos: Fechamentos, ranking: Ranking, score: Score,
   recorrencias: Recorrencias, serie: Serie, formRecorrencia: FormRecorrencia, operacionalDia: Operacional,
@@ -57,21 +63,21 @@ function Login({ entrar, erroSessao, restaurar }: { entrar: (token: string) => v
       entrar(resultado.token);
     });
   }
-  return <ScrollView style={{ flex: 1 }} contentContainerStyle={[estilo.pagina, { flexGrow: 1 }]}
+  return <ScrollView style={{ flex: 1 }} contentContainerStyle={[estilo.pagina, { flexGrow: 1, justifyContent: 'center', gap: 24 }]}
     keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}>
     <View style={{ alignItems: 'center', gap: 8 }}>
-      <Image source={marca} accessibilityIgnoresInvertColors style={{ width: 64, height: 64, borderRadius: 16 }} />
-      <Text style={estilo.titulo}>AjudaPet</Text>
-      <Texto suave>Entre com a conta administrativa do petshop.</Texto>
+      <Mascote tamanho={148} />
+      <Text accessibilityRole="header" style={[estilo.titulo, { fontSize: 38, lineHeight: 44 }]}>AjudaPet</Text>
+      <Texto suave>Entre com a conta do petshop.</Texto>
     </View>
-    <View style={estilo.painel}>
+    <View style={{ gap: 14 }}>
       <Campo erro={tentou && !login.trim() ? 'Informe seu identificador.' : undefined}
         rotulo="Identificador" value={login} onChangeText={definirLogin} autoCapitalize="none"
         autoComplete="username" returnKeyType="next" onSubmitEditing={() => campoSenha.current?.focus()} editable={!envio.ocupado} />
       <Campo inputRef={campoSenha} erro={tentou && !senha ? 'Informe sua senha.' : undefined}
         rotulo="Senha" value={senha} onChangeText={definirSenha} autoComplete="current-password"
         secureTextEntry={!visivel} returnKeyType="go" onSubmitEditing={enviar} editable={!envio.ocupado} />
-      <Botao titulo={visivel ? 'Ocultar senha' : 'Mostrar senha'} tipo="leve" onPress={() => definirVisivel(atual => !atual)} />
+      <Botao titulo={visivel ? 'Ocultar senha' : 'Mostrar senha'} tipo="discreto" onPress={() => definirVisivel(atual => !atual)} />
       <Erro mensagem={envio.erro || erroSessao} />
       {restaurar && <Botao titulo="Tentar restaurar a sessão" disabled={envio.ocupado} onPress={restaurar} />}
       <Botao titulo={envio.ocupado ? 'Entrando…' : 'Entrar'} tipo={restaurar ? 'leve' : 'primario'} disabled={envio.ocupado} onPress={enviar} />
@@ -81,10 +87,8 @@ function Login({ entrar, erroSessao, restaurar }: { entrar: (token: string) => v
 
 function Aplicacao() {
   const { preferencias, alternar, reduzir } = useFeedback();
-  const { width } = useWindowDimensions();
   const deslocamento = useRef(new Animated.Value(0)).current;
   const opacidade = useRef(new Animated.Value(1)).current;
-  const indicador = useRef(new Animated.Value(0)).current;
   const [rotaAtiva, definirRotaAtiva] = useState<RotaEmUso | null>(null);
   const [mapaMaximizado, maximizarMapa] = useState(false);
   const [token, definirToken] = useState<string | null>(null);
@@ -97,7 +101,7 @@ function Aplicacao() {
     if (nome === aba) return;
     definirVisitadas(atuais => atuais.includes(nome) ? atuais : [...atuais, nome]);
     if (!reduzir) {
-      deslocamento.setValue(abas.indexOf(nome) > abas.indexOf(aba) ? 12 : -12);
+      deslocamento.setValue(ordemAbas.indexOf(nome) > ordemAbas.indexOf(aba) ? 12 : -12);
       opacidade.setValue(0.7);
       Animated.parallel([
         Animated.timing(deslocamento, { toValue: 0, duration: 170, useNativeDriver: true }),
@@ -116,11 +120,6 @@ function Aplicacao() {
       if (destino) trocar.current(destino);
     }
   }), [aba]);
-  useEffect(() => {
-    const destino = abas.indexOf(aba) * ((width - 16) / abas.length);
-    if (reduzir) indicador.setValue(destino);
-    else Animated.timing(indicador, { toValue: destino, duration: 180, useNativeDriver: true }).start();
-  }, [aba, indicador, reduzir, width]);
   const [dia, mudarDia] = useState(() => local().slice(0, 10));
   const [pilha, definirPilha] = useState<PaginaAberta[]>([]);
   const [versao, definirVersao] = useState(0);
@@ -322,6 +321,7 @@ function Aplicacao() {
     requisitar, versao, atualizar, abrir, voltar, rascunho, cobrando, cobrar, atualizarRota, recarregarRota,
     rotaEmAndamento: Boolean(rotaAtiva), rotaPendenteConsulta: !rotaConsultada, erroRota,
     abrirMapa: () => maximizarMapa(true),
+    irPara(nome) { definirPilha([]); trocarAba(nome); },
     iniciarMapa(resultado) {
       consultaRota.current++;
       definirRotaAtiva(resultado);
@@ -334,34 +334,33 @@ function Aplicacao() {
     concluir() { atualizar(); fecharPagina(); }
   };
   const Tela = pagina && paginas[pagina.tipo];
-  const telasPrincipais: Record<Aba, ComponentType<PropsAba>> = {Agenda, Operacional, Clientes, Gestão: Gestao };
+  const telasPrincipais: Record<Aba, ComponentType<PropsAba>> = { Agenda, Operacional, Clientes, Gestão: Gestao, Ajuda };
 
   if (iniciando) return <ActivityIndicator style={{ flex: 1 }} accessibilityLabel="Restaurando sessão" color={cores.marca} />;
   if (!token) return <Login erroSessao={erroSessao} restaurar={sessaoPendente ? restaurar : undefined}
     entrar={sessao => { definirErroSessao(''); definirSessaoPendente(false); definirToken(sessao); }} />;
 
   return <>
-    <View style={{ paddingHorizontal: 16, paddingVertical: 9, backgroundColor: cores.cartao, gap: 8 }}>
-      <View style={[estilo.linha, { justifyContent: 'space-between' }]}>
-        <View style={[estilo.linha, { flex: 1 }]}>
-          {!pagina && <Image source={marca} style={{ width: 32, height: 32, borderRadius: 9 }} />}
-          <Text style={[estilo.titulo, { flexShrink: 1 }]}>{pagina?.titulo ?? aba}</Text>
-        </View>
-        {pagina ? <Botao titulo="Voltar" tipo="leve" onPress={voltar} />
-          : <Botao titulo="Configurações" tipo="leve" onPress={() => abrir('config', 'Configurações')} />}
+    <View style={{ paddingLeft: pagina ? 4 : 16, paddingRight: 4, paddingVertical: 6, gap: 8 }}>
+      <View style={[estilo.linha, { flexWrap: 'nowrap', gap: pagina ? 2 : 10 }]}>
+        {pagina ? <Botao titulo="Voltar" soIcone icone="voltar" tipo="discreto" onPress={voltar} /> : <Mascote tamanho={42} />}
+        <Text accessibilityRole="header" style={[estilo.titulo, { flex: 1 }, pagina && { fontSize: 23, lineHeight: 28 }]}>{pagina?.titulo ?? aba}</Text>
+        {!pagina && temAjuda(aba) && <Botao titulo="Ajuda desta tela" soIcone icone="ajuda" tipo="discreto"
+          onPress={() => abrir('ajudaAba', 'Ajuda da aba ' + aba, { aba })} />}
+        {!pagina && <Botao titulo="Configurações" soIcone icone="ajustes" tipo="discreto" onPress={() => abrir('config', 'Configurações')} />}
       </View>
       <Erro mensagem={erroCobranca} />
       {rascunho && <View style={estilo.painel}>
         <Texto>Você enviou pelo WhatsApp a cobrança de {reais(rascunho.valorTotal)} para {rascunho.nome}?</Texto>
         <View style={estilo.linha}>
-          <Botao titulo="Sim, confirmei o envio" tipo="verde" disabled={cobrando} onPress={() => resolverCobranca(true)} />
+          <Botao titulo="Sim, confirmei o envio" disabled={cobrando} onPress={() => resolverCobranca(true)} />
           <Botao titulo="Cancelar cobrança" tipo="leve" disabled={cobrando} onPress={() => resolverCobranca(false)} />
         </View>
       </View>}
     </View>
     <Animated.View {...gesto.panHandlers} style={{ flex: 1, display: pagina ? 'none' : 'flex', opacity: opacidade,
       transform: [{ translateX: deslocamento }] }}>
-      {abas.map(nome => {
+      {ordemAbas.map(nome => {
         const Principal = telasPrincipais[nome];
         return visitadas.includes(nome) && <View key={nome} style={{ flex: 1, display: nome === aba ? 'flex' : 'none' }}
           accessibilityElementsHidden={nome !== aba} importantForAccessibility={nome === aba ? 'auto' : 'no-hide-descendants'}>
@@ -374,12 +373,16 @@ function Aplicacao() {
         {Tela && <Tela app={app} {...pagina.props} />}
         {pagina.tipo === 'cadastro' && <Cadastro app={app} {...pagina.props as PropsCadastro} aoSalvar={fecharPagina} />}
         {pagina.tipo === 'config' && <>
-          <Botao titulo="Endereço do petshop" onPress={() => abrir('petshop', 'Endereço do petshop')} />
-          <Botao titulo={preferencias.sons ? 'Desativar sons' : 'Ativar sons'} tipo="leve" onPress={() => tarefaCobranca(() => alternar('sons'))} />
-          <Botao titulo={preferencias.vibracao ? 'Desativar vibração' : 'Ativar vibração'} tipo="leve" onPress={() => tarefaCobranca(() => alternar('vibracao'))} />
-          <PreferenciaPush app={app} />
-          <Botao titulo="Catálogo de serviços" onPress={() => abrir('servicos', 'Catálogo de serviços')} />
-          <Botao titulo="Sair da sessão" tipo="leve" onPress={() => tarefaCobranca(sair)} />
+          <Grupo titulo="Petshop">
+            <Item icone="casa" titulo="Endereço do petshop" descricao="Ponto de partida e retorno das rotas" onPress={() => abrir('petshop', 'Endereço do petshop')} />
+            <Item icone="servicos" titulo="Catálogo de serviços" descricao="Banho, tosa e o que mais a loja oferece" onPress={() => abrir('servicos', 'Catálogo de serviços')} />
+          </Grupo>
+          <Grupo titulo="Neste aparelho">
+            <Item icone="som" titulo="Sons" ligado={preferencias.sons} onPress={() => tarefaCobranca(() => alternar('sons'))} />
+            <Item icone="vibrar" titulo="Vibração" ligado={preferencias.vibracao} onPress={() => tarefaCobranca(() => alternar('vibracao'))} />
+            <PreferenciaPush app={app} />
+          </Grupo>
+          <Grupo><Item icone="sair" titulo="Sair da sessão" onPress={() => tarefaCobranca(sair)} /></Grupo>
         </>}
       </ScrollView>}
     {!!erroRota && <View style={estilo.linha}>
@@ -388,17 +391,14 @@ function Aplicacao() {
     </View>}
     {rotaAtiva && <PainelRota key={rotaAtiva.persistida ?? 'local'} app={app} rota={rotaAtiva} maximizado={mapaMaximizado} maximizar={maximizarMapa}
       finalizar={() => { consultaRota.current++; maximizarMapa(false); definirRotaAtiva(null); atualizar(); }} />}
-    {!pagina && <View style={{ flexDirection: 'row', justifyContent: 'space-evenly', gap: 4, padding: 8, backgroundColor: cores.cartao, borderTopWidth: 1, borderColor: cores.marcaBorda }}>
-      <Animated.View pointerEvents="none" style={{ position: 'absolute', bottom: 4, left: 8, height: 2,
-        backgroundColor: cores.marca, borderRadius: 2, width: (width - 16) / abas.length,
-        transform: [{ translateX: indicador }] }} />
-      {abas.map((nome, i) => <Botao key={nome} compacto icone={['▦', '✓', '◎', '≡'][i]} titulo={nome} tipo={aba === nome ? 'primario' : 'leve'}
-        selecionado={aba === nome} onPress={() => trocarAba(nome)} />)}
-    </View>}
+    {!pagina && <BarraAbas aba={aba} trocar={trocarAba} />}
   </>;
 }
 
 export default function App() {
+  // Se a fonte falhar, o app segue com a do sistema em vez de ficar parado na abertura.
+  const [pronta, falhou] = useFonts({ [fontes.titulo]: Gabarito_700Bold, [fontes.forte]: Gabarito_600SemiBold });
+  if (!pronta && !falhou) return null;
   return <SafeAreaProvider>
     <SafeAreaView style={{ flex: 1, backgroundColor: cores.fundo }}>
       <StatusBar style="dark" />

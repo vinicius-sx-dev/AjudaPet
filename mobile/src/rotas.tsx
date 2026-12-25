@@ -164,7 +164,7 @@ export function PlanejarRota({ app, tipo }: PropsTela & Paginas['planejarRota'])
         {!!preparar.blocos.length && !preparar.blocoId && <Texto suave>Escolha um bloco de hoje para planejar a retirada.</Texto>}
         <View style={estilo.linha}>{preparar.blocos.map(b => <Botao key={b.id}
           titulo={dataHora(b.inicio) + ' – ' + local(b.fim).slice(-5)}
-          tipo={b.id === preparar.blocoId ? 'primario' : 'leve'} selecionado={b.id === preparar.blocoId}
+          tipo="leve" selecionado={b.id === preparar.blocoId}
           disabled={envio.ocupado} onPress={() => { if (b.id === preparar.blocoId) return; mudarBloco(b.id); selecionar([]); definirFalhas({}); }} />)}</View>
       </>}
       {blocoCorreto && !!clientes.length && <>
@@ -189,14 +189,14 @@ export function PlanejarRota({ app, tipo }: PropsTela & Paginas['planejarRota'])
               <Botao titulo="Corrigir endereço nesta rota" tipo="leve" disabled={envio.ocupado}
                 onPress={() => editar(atuais => ({ ...atuais, [item.id]: true }))} />}
             <Botao titulo={incluido ? 'Incluída ✓' : 'Incluir na rota'} selecionado={incluido}
-              disabled={envio.ocupado || (!incluido && idsValidos.length >= limite)} tipo={incluido ? 'primario' : 'leve'}
+              disabled={envio.ocupado || (!incluido && idsValidos.length >= limite)} tipo="leve"
               onPress={() => alternar(item.id)} />
           </View>;
         })}
         <Text style={estilo.subtitulo}>Ponto de partida</Text>
         <View style={estilo.linha}>
           {([['gps', 'Minha localização'], ...(preparar.temBase ? [['base', 'Petshop']] : []), ['manual', 'Digitar endereço']] as [ModoPartida, string][])
-            .map(([id, titulo]) => <Botao key={id} titulo={titulo} selecionado={id === modo} tipo={id === modo ? 'primario' : 'leve'}
+            .map(([id, titulo]) => <Botao key={id} titulo={titulo} selecionado={id === modo} tipo="leve"
               disabled={envio.ocupado} onPress={() => mudarModo(id)} />)}
         </View>
         {modo === 'manual' && <Campo rotulo="Endereço ou coordenadas de partida" value={origem} onChangeText={mudarOrigem}
@@ -456,7 +456,7 @@ export function PainelRota({ app, rota, maximizado, maximizar, finalizar }: Prop
             </>}
           </Estado>
           <Erro mensagem={envio.erro} />
-          <Botao titulo={'Finalizar ' + nomePlural[rota.tipo]} tipo="verde" onPress={terminar} />
+          <Botao titulo={'Finalizar ' + nomePlural[rota.tipo]} onPress={terminar} />
           {integrada && <Botao titulo="Cancelar rota" tipo="perigo" disabled={envio.ocupado} onPress={cancelar} />}
         </ScrollView>;
   const mini = <Pressable accessibilityRole="button" accessibilityLabel="Expandir mapa da rota" onPress={() => maximizar(true)}

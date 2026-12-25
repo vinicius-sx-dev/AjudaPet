@@ -106,11 +106,11 @@ test('formulário de correção envia motivo e centavos canônicos', async () =>
 test('bloco converte data brasileira para UTC e rejeita entrada impossível', async () => {
   const app = criarApp();
   const tela = render(<FormBloco app={app} dia="2026-12-03" />);
-  fireEvent.changeText(tela.getByLabelText('Início (DD/MM/AAAA HH:MM)'), '30/02/2026 08:00');
+  fireEvent.changeText(tela.getByLabelText('Dia'), '30022026');
   fireEvent.press(tela.getByText('Salvar bloco'));
   await waitFor(() => expect(tela.getByRole('alert')).toBeTruthy());
   expect(app.requisitar).not.toHaveBeenCalled();
-  fireEvent.changeText(tela.getByLabelText('Início (DD/MM/AAAA HH:MM)'), '03/12/2026 08:00');
+  fireEvent.changeText(tela.getByLabelText('Dia'), '03122026');
   fireEvent.press(tela.getByText('Salvar bloco'));
   await waitFor(() => expect(app.concluir).toHaveBeenCalled());
   expect(app.requisitar.mock.calls[0][1].dados.inicio).toBe('2026-12-03T11:00:00.000Z');
@@ -118,9 +118,9 @@ test('bloco converte data brasileira para UTC e rejeita entrada impossível', as
 test('entrega mostra saldo FIFO e envia preço final e pagamento', async () => {
   const app = criarApp({ ...cliente, saldo: '60.00' });
   const tela = render(<FormEntrega app={app} item={item} />);
-  await waitFor(() => expect(tela.getByText('Saldo antes da entrega: R$ 60,00')).toBeTruthy());
+  await waitFor(() => expect(tela.getByLabelText('Devia antes, R$ 60,00')).toBeTruthy());
   fireEvent.changeText(tela.getByLabelText('Pagamento recebido (R$)'), '80,00');
-  expect(tela.getByText('Saldo previsto após a entrega: R$ 60,00')).toBeTruthy();
+  expect(tela.getByLabelText('Fica devendo, R$ 60,00')).toBeTruthy();
   fireEvent.press(tela.getByText('Confirmar entrega e registrar valores'));
   await waitFor(() => expect(app.concluir).toHaveBeenCalled());
   expect(app.requisitar).toHaveBeenLastCalledWith('/atendimentos/3/finalizar', expect.objectContaining({ dados: { valorFinal: '80.00', pagamentoRecebido: '80.00' }, chave: expect.any(String) }));
@@ -141,12 +141,12 @@ test('atendimento exige selecionar animal antes de gravar', async () => {
   await waitFor(() => expect(tela.getByText('Selecione um animal.')).toBeTruthy());
   expect(app.concluir).not.toHaveBeenCalled();
 });
-test('clientes desabilita cobrança sem saldo e abre perfil', async () => {
+test('clientes não oferece cobrança sem saldo e abre perfil', async () => {
   const app = criarApp([cliente]);
   const tela = render(<Clientes app={app} />);
   await waitFor(() => expect(tela.getByText('Mariana')).toBeTruthy());
-  expect(tela.getByRole('button', { name: 'Realizar cobrança' })).toBeDisabled();
-  expect(app.cobrar).not.toHaveBeenCalled();
+  expect(tela.queryByRole('button', { name: 'Realizar cobrança' })).toBeNull();
+  expect(tela.getByText('Em dia')).toBeTruthy();
   fireEvent.press(tela.getByText('Abrir perfil'));
   expect(app.abrir).toHaveBeenCalledWith('perfil', 'Mariana', { id: 1 });
 });
@@ -193,8 +193,8 @@ test('seletor de dia valida datas e muda mês corretamente', () => {
 test('agenda vazia mostra intervalo livre e acesso à inclusão rápida', async () => {
   const app = criarApp([]);
   const tela = render(<Agenda app={app} dia="2026-12-03" mudarDia={jest.fn()} />);
-  await waitFor(() => expect(tela.getByText('Agendar neste intervalo')).toBeTruthy());
-  fireEvent.press(tela.getByText('+ Atendimento'));
+  await waitFor(() => expect(tela.getByLabelText('Agendar em horário livre, Dia inteiro')).toBeTruthy());
+  fireEvent.press(tela.getByRole('button', { name: 'Novo atendimento' }));
   expect(app.abrir).toHaveBeenCalledWith('atendimento', 'Inclusão rápida', { dia: '2026-12-03' });
 });
 test('operacional recebido permite entrega e inclusão de outro animal', async () => {
@@ -255,8 +255,8 @@ test('agenda ocupada abre edição individual e operacional confirma recebimento
   app.requisitar.mockImplementation(async rota =>
     rota.startsWith('/recorrencias/conflitos') ? [] : [{ ...item.bloco, atendimentos: [item] }]);
   const tela = render(<Agenda app={app} dia="2026-12-03" mudarDia={jest.fn()} />);
-  await waitFor(() => expect(tela.getByText('Editar ou mover')).toBeTruthy());
-  fireEvent.press(tela.getByText('Editar ou mover'));
+  await waitFor(() => expect(tela.getByRole('button', { name: 'Editar ou mover Thor' })).toBeTruthy());
+  fireEvent.press(tela.getByRole('button', { name: 'Editar ou mover Thor' }));
   expect(app.abrir).toHaveBeenCalledWith('atendimento', 'Editar atendimento', expect.objectContaining({ item }));
   tela.unmount();
   app.requisitar.mockResolvedValue([{ ...item, statusOperacional: 'AGUARDANDO' }]);

@@ -1,6 +1,7 @@
 // Contrato da API (docs/API.md) visto pelo aplicativo. Valores monetários chegam como texto com duas casas.
 import type { ComponentProps } from 'react';
 import type { TextInput } from 'react-native';
+import type { Aba } from './gestos';
 
 export type Valor = string;
 export type Instante = string;
@@ -198,6 +199,8 @@ export interface Paginas {
   historico: { rota: string };
   perfil: { id: number };
   servico: { servico?: Servico };
+  ajudaTopico: { id: string };
+  ajudaAba: { aba: Aba };
   cobranca: { clienteId: number; nome: string };
   cadastro: PropsCadastro;
 }
@@ -213,7 +216,7 @@ export interface Contexto {
   rascunho: Rascunho | null; cobrando: boolean; cobrar: (previa: PreviaCobranca, nome: string) => Promise<void>;
   atualizarRota: (registro: RegistroRota) => void; recarregarRota: (signal?: AbortSignal) => Promise<void>;
   rotaEmAndamento: boolean; rotaPendenteConsulta: boolean; erroRota: string;
-  abrirMapa: () => void; iniciarMapa: (rota: RotaEmUso) => void; verOperacional?: (dia: string) => void;
+  abrirMapa: () => void; irPara: (aba: Aba) => void; iniciarMapa: (rota: RotaEmUso) => void; verOperacional?: (dia: string) => void;
 }
 export interface PropsTela { app: Contexto }
 export interface PropsAba extends PropsTela { dia: string; mudarDia: (dia: string) => void }

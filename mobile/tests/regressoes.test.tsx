@@ -87,7 +87,7 @@ describe('sessão', () => {
     api.mockRejectedValueOnce(new ErroVisivel('Sem conexão')).mockResolvedValue([]);
     const tela = render(<App />);
     fireEvent.press(await tela.findByText('Tentar restaurar a sessão'));
-    await tela.findByText('Configurações');
+    await tela.findByLabelText('Configurações');
     expect(apagarSessao).not.toHaveBeenCalled();
   });
 
@@ -107,7 +107,7 @@ describe('sessão', () => {
       return [];
     });
     const tela = render(<App />);
-    fireEvent.press(await tela.findByText('Configurações'));
+    fireEvent.press(await tela.findByLabelText('Configurações'));
     await act(async () => { fireEvent.press(tela.getByText('Sair da sessão')); });
     await tela.findByText('Entrar');
     expect(apagarSessao).toHaveBeenCalled();
@@ -126,7 +126,7 @@ describe('cobrança', () => {
       return [];
     });
     const tela = render(<App />);
-    fireEvent.press(await tela.findByText('Clientes'));
+    fireEvent.press(await tela.findByRole('tab', { name: 'Clientes' }));
     fireEvent.press(await tela.findByText('Realizar cobrança'));
     await tela.findByText('Olá, Ana!');
     return tela;

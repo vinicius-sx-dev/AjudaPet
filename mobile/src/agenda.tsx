@@ -4,7 +4,8 @@ import {
   AccessibilityInfo, Alert, Animated, AppState, PanResponder, Platform, Pressable, ScrollView, Text, View,
   type LayoutRectangle, type ViewStyle
 } from 'react-native';
-import { Botao, Campo, Erro, Estado, Texto, cores, estilo, useDados, useEnvio } from './ui';
+import { Botao, Campo, Erro, Estado, Texto, cores, estilo, fontes, useDados, useEnvio } from './ui';
+import { Icone, RostoPet } from './marca';
 import { local, instante, contar, dataBR, dataHora, diaSemana, faixaHoraria, reais, situacao, somarDias } from './formatos';
 import { datasDosAlvos, intencao, type Alvo, type Arraste, type Intencao } from './alvosAgenda';
 import type { Atendimento, AtendimentoOperacional, Bloco, Conflito, Modalidade, PropsAba, Status } from './tipos';
@@ -17,7 +18,8 @@ type Resultado = Intencao & { alvo?: Alvo; caixa?: LayoutRectangle };
 type Movimento = { dia: string; item: Atendimento; destino: number };
 
 const estados: [Status, string][] = [['AGUARDANDO', 'Aguardando'], ['RECEBIDO', 'Recebidos'], ['ENTREGUE', 'Entregues']];
-const transporte = (valor: Modalidade): string => valor === 'PETSHOP' ? 'Petshop' : 'Proprietário';
+const transporte = (ida: Modalidade, volta: Modalidade): string => (ida === 'PETSHOP' ? 'A loja busca' : 'O tutor traz')
+  + (volta === ida ? ' e ' : ', ') + (volta === 'PETSHOP' ? (ida === volta ? 'devolve' : 'a loja devolve') : (ida === volta ? 'retira' : 'o tutor retira'));
 
 export function SeletorDia({ dia, mudarDia }: Omit<PropsAba, 'app'>) {
   const [entrada, setEntrada] = useState(dataBR(dia));
@@ -37,14 +39,14 @@ export function SeletorDia({ dia, mudarDia }: Omit<PropsAba, 'app'>) {
     }
   }
   return <View style={{ gap: 7 }}>
-    <View style={[estilo.linha, { flexWrap: 'nowrap' }]}>
-      <Botao titulo="‹" rotulo="Dia anterior" tipo="leve" onPress={() => escolher(somarDias(dia, -1))} />
+    <View style={[estilo.linha, { flexWrap: 'nowrap', gap: 4 }]}>
+      <Botao titulo="Dia anterior" soIcone icone="voltar" tipo="discreto" onPress={() => escolher(somarDias(dia, -1))} />
       <View style={{ flex: 1 }}>
         <Botao titulo={diaSemana(dia) + ', ' + dataBR(dia)} rotulo={'Escolher outra data. ' + diaSemana(dia) + ', ' + dataBR(dia)}
           tipo="leve" expandido={aberto} onPress={() => abrir(atual => !atual)} />
       </View>
       {dia !== hoje && <Botao titulo="Hoje" tipo="leve" onPress={() => escolher(hoje)} />}
-      <Botao titulo="›" rotulo="Dia seguinte" tipo="leve" onPress={() => escolher(somarDias(dia, 1))} />
+      <Botao titulo="Dia seguinte" soIcone icone="avancar" tipo="discreto" onPress={() => escolher(somarDias(dia, 1))} />
     </View>
     {aberto && <View style={[estilo.linha, { alignItems: 'flex-end' }]}>
       <Campo rotulo="Data (DD/MM/AAAA)" value={entrada} onChangeText={setEntrada} onSubmitEditing={() => escolher(entrada)} />
@@ -112,9 +114,10 @@ function Alca({ rotulo, arraste, aoIniciar, aoMover, aoSoltar, cancelar, desabil
     });
   }, []);
   useEffect(() => () => clearTimeout(espera.current), []);
-  return <View {...(visual ? {} : responder.panHandlers)} style={[estilo.botao, { backgroundColor: cores.marcaClara }, Platform.OS === 'web' && ({ touchAction: 'none' } as ViewStyle)]}
+  return <View {...(visual ? {} : responder.panHandlers)} style={[estilo.botao, { flexDirection: 'row', gap: 6, paddingHorizontal: 8 }, Platform.OS === 'web' && ({ touchAction: 'none' } as ViewStyle)]}
     accessibilityLabel={rotulo} accessibilityHint="Pressione e segure para mover" accessible>
-    <Text style={{ color: cores.marcaPressionada, fontWeight: '700' }}>↕ {rotulo}</Text>
+    <Icone nome="arrastar" tamanho={20} cor={cores.suave} />
+    <Text style={{ color: cores.texto, fontFamily: fontes.forte, fontSize: 15 }}>Arrastar</Text>
   </View>;
 }
 
@@ -135,17 +138,21 @@ function CartaoFlutuante({ arraste, posicao, elevacao, reduzido, children }: {
 export function CartaoAnimal({ item }: { item: Atendimento }) {
   const ambar = item.statusOperacional === 'AGUARDANDO';
   const verde = item.statusOperacional === 'ENTREGUE';
-  return <>
-    <Text style={estilo.subtitulo}>{item.animal.nome}</Text>
-    {item.ocorrencia && <Texto suave>Fixo{item.ocorrencia.excecao ? ' · ajustado' : ''}</Texto>}
-    <Texto>{item.animal.cliente.nome} · {item.servicos.map(servico => servico.nomeServicoSnapshot).join(', ')}</Texto>
+  return <View style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-start' }}>
+    <RostoPet especie={item.animal.especie} tamanho={50} />
+    <View style={{ flex: 1, gap: 2 }}>
+      <Text style={estilo.subtitulo}>{item.animal.nome}</Text>
+      <Texto>{item.animal.cliente.nome}</Texto>
+      <Texto suave>{item.servicos.map(servico => servico.nomeServicoSnapshot).join(', ')}</Texto>
+      {item.ocorrencia && <Texto suave>Horário fixo{item.ocorrencia.excecao ? ', ajustado neste dia' : ''}</Texto>}
+      <Text style={{
+        alignSelf: 'flex-start', marginTop: 4, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 9, overflow: 'hidden', fontSize: 14, fontFamily: fontes.forte,
+        color: ambar ? cores.ambar : verde ? cores.verde : cores.azul,
+        backgroundColor: ambar ? cores.ambarClaro : verde ? cores.verdeClaro : cores.azulClaro
+      }}>{situacao(item)}</Text>
+    </View>
     <Text style={estilo.valor}>{reais(item.valorFinal ?? item.valorPrevisto)}</Text>
-    <Text style={{
-      alignSelf: 'flex-start', paddingHorizontal: 9, paddingVertical: 5, borderRadius: 8,
-      color: ambar ? cores.ambar : verde ? cores.verde : cores.azul,
-      backgroundColor: ambar ? cores.ambarClaro : verde ? cores.verdeClaro : cores.azulClaro
-    }}>{situacao(item)}</Text>
-  </>;
+  </View>;
 }
 
 export function Agenda({ app, dia, mudarDia }: PropsAba) {
@@ -414,12 +421,12 @@ export function Agenda({ app, dia, mudarDia }: PropsAba) {
   function conteudoAnimal(item: Atendimento, bloco: { id: number } & Partial<Bloco>, visual: boolean) {
     return <>
       <CartaoAnimal item={item} />
-      {item.statusOperacional !== 'ENTREGUE' && <View style={estilo.linha}>
+      {item.statusOperacional !== 'ENTREGUE' && <View style={[estilo.linha, { gap: 0, marginLeft: -8 }]}>
         <Alca rotulo="Arrastar animal" arraste={{ tipo: 'animal', id: 'animal-' + item.id, pai: 'bloco-' + bloco.id, item }}
           visual={visual} {...alca} />
-        <Botao titulo="Editar ou mover" tipo="leve" onPress={visual ? undefined : () =>
+        <Botao titulo="Editar" rotulo={'Editar ou mover ' + item.animal.nome} tipo="discreto" onPress={visual ? undefined : () =>
           app.abrir('atendimento', 'Editar atendimento', { dia, item, bloco: bloco as Bloco })} />
-        {item.statusOperacional === 'AGUARDANDO' && <Botao titulo="Remover" tipo="perigo" disabled={envio.ocupado}
+        {item.statusOperacional === 'AGUARDANDO' && <Botao titulo="Remover" rotulo={'Remover ' + item.animal.nome} tipo="perigo" disabled={envio.ocupado}
           onPress={visual ? undefined : () => excluir('/atendimentos/' + item.id, 'Remover atendimento de ' + item.animal.nome)} />}
       </View>}
     </>;
@@ -429,14 +436,16 @@ export function Agenda({ app, dia, mudarDia }: PropsAba) {
     const id = 'bloco-' + bloco.id;
     const protegido = bloco.atendimentos.some(item => item.statusOperacional === 'ENTREGUE');
     return <>
-      <Text style={estilo.horario}>{faixaHoraria(bloco.inicio, bloco.fim, dia)}</Text>
-      <Texto suave>{contar(bloco.atendimentos.length, 'animal', 'animais')} · Horário planejado de serviço</Texto>
-      <View style={estilo.linha}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+        <Text accessibilityRole="header" style={estilo.horario}>{faixaHoraria(bloco.inicio, bloco.fim, dia)}</Text>
+        <Texto suave>{contar(bloco.atendimentos.length, 'animal', 'animais')}</Texto>
+      </View>
+      <View style={[estilo.linha, { gap: 0, marginLeft: -8 }]}>
         {!protegido && <>
           <Alca rotulo="Arrastar bloco" arraste={{ tipo: 'bloco', id, bloco }} visual={visual} {...alca} />
-          <Botao titulo="Editar bloco" tipo="leve" onPress={visual ? undefined : () => app.abrir('bloco', 'Editar bloco', { dia, bloco })} />
+          <Botao titulo="Editar" rotulo="Editar bloco" tipo="discreto" onPress={visual ? undefined : () => app.abrir('bloco', 'Editar bloco', { dia, bloco })} />
         </>}
-        <Botao titulo="Adicionar animal" tipo="leve" onPress={visual ? undefined : () =>
+        <Botao titulo="Adicionar animal" tipo="discreto" onPress={visual ? undefined : () =>
           app.abrir('atendimento', 'Adicionar animal', { dia, bloco })} />
         {!bloco.atendimentos.length && <Botao titulo="Excluir bloco vazio" tipo="perigo" disabled={envio.ocupado}
           onPress={visual ? undefined : () => excluir('/agenda/blocos/' + bloco.id, 'Excluir bloco vazio')} />}
@@ -445,7 +454,7 @@ export function Agenda({ app, dia, mudarDia }: PropsAba) {
         const idAnimal = 'animal-' + item.id;
         const oculto = !visual && arraste?.id === idAnimal;
         return <View key={item.id} onLayout={visual ? undefined : evento => { posicoes.current[idAnimal] = evento.nativeEvent.layout; }}
-          style={[estilo.painel, oculto && { opacity: 0 }]}
+          style={[{ borderTopWidth: 1, borderColor: cores.borda, paddingTop: 12, gap: 6 }, oculto && { opacity: 0 }]}
           accessibilityElementsHidden={oculto} importantForAccessibility={oculto ? 'no-hide-descendants' : 'auto'}>
           {conteudoAnimal(item, bloco, visual)}
         </View>;
@@ -464,9 +473,9 @@ export function Agenda({ app, dia, mudarDia }: PropsAba) {
       <View style={estilo.pagina}>
         <SeletorDia dia={dia} mudarDia={mudarDia} />
         <View style={estilo.linha}>
-          <Botao titulo="Novo bloco" tipo="leve" onPress={() => app.abrir('bloco', 'Novo bloco', { dia })} />
-          <Botao titulo="+ Atendimento" onPress={() => app.abrir('atendimento', 'Inclusão rápida', { dia })} />
-          <Botao titulo="Horários fixos" tipo="leve" onPress={() => app.abrir('recorrencias', 'Horários fixos')} />
+          <Botao titulo="Atendimento" rotulo="Novo atendimento" icone="mais" onPress={() => app.abrir('atendimento', 'Inclusão rápida', { dia })} />
+          <Botao titulo="Bloco" rotulo="Novo bloco" icone="mais" tipo="leve" onPress={() => app.abrir('bloco', 'Novo bloco', { dia })} />
+          <Botao titulo="Horários fixos" soIcone icone="repetir" tipo="leve" onPress={() => app.abrir('recorrencias', 'Horários fixos')} />
         </View>
         {diasAdiante > 365 && <Texto suave>Os horários fixos podem ser gerados até 365 dias à frente.</Texto>}
         {!pronto && <>
@@ -497,10 +506,11 @@ export function Agenda({ app, dia, mudarDia }: PropsAba) {
             const oculto = arraste?.id === alvo.id;
             return <Animated.View key={alvo.id} onLayout={evento => { posicoes.current[alvo.id] = evento.nativeEvent.layout; }}
               style={[estilo.painel, {
-                backgroundColor: selecionado ? valido ? cores.marcaClara : cores.ambarClaro : bloco ? cores.marcaClara : cores.cartao,
-                borderColor: novoHorario || valido ? cores.marca : selecionado ? cores.ambar : bloco ? cores.marcaBorda : cores.campoBorda,
+                backgroundColor: selecionado ? valido ? cores.marcaClara : cores.ambarClaro : bloco ? cores.cartao : 'transparent',
+                borderColor: novoHorario || valido ? cores.marca : selecionado ? cores.ambar : bloco ? cores.borda : cores.campoBorda,
+                borderLeftColor: bloco ? cores.marca : cores.campoBorda, ...(!bloco && { paddingVertical: 0 }),
                 borderStyle: bloco && !oculto ? 'solid' : 'dashed',
-                borderLeftWidth: bloco ? 4 : 1,
+                borderLeftWidth: bloco ? 5 : 1,
                 transform: valido && arraste && !reduzido ? [{ translateY: acomodacao.interpolate({
                   inputRange: [0, 1], outputRange: [0, desce ? 5 : -5]
                 }) }] : []
@@ -509,9 +519,11 @@ export function Agenda({ app, dia, mudarDia }: PropsAba) {
                 style={{ gap: 8, opacity: oculto ? 0 : 1 }} accessibilityElementsHidden={oculto}
                 importantForAccessibility={oculto ? 'no-hide-descendants' : 'auto'}>
               {bloco ? conteudoBloco(bloco, false) : <>
-                <Texto>Livre · {faixaHoraria(alvo.inicio, alvo.fim, dia)}</Texto>
-                <Pressable accessibilityRole="button" onPress={() => app.abrir('atendimento', 'Novo atendimento', { dia, inicioLivre: local(alvo.inicio) })}>
-                  <Text style={[estilo.suave, { color: cores.marcaPressionada, paddingVertical: 12 }]}>Agendar neste intervalo</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel={'Agendar em horário livre, ' + faixaHoraria(alvo.inicio, alvo.fim, dia)}
+                  style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 52, gap: 8 }}
+                  onPress={() => app.abrir('atendimento', 'Novo atendimento', { dia, inicioLivre: local(alvo.inicio) })}>
+                  <Texto suave>{faixaHoraria(alvo.inicio, alvo.fim, dia)}, livre</Texto>
+                  <Text style={{ color: cores.marcaPressionada, fontFamily: fontes.forte, fontSize: 16 }}>Agendar</Text>
                 </Pressable>
               </>}
               </View>
@@ -552,19 +564,19 @@ export function Operacional({ app, dia, mudarDia, somenteDia }: PropsAba & { som
   return <ScrollView contentContainerStyle={estilo.pagina} keyboardShouldPersistTaps="handled">
     {!somenteDia && <SeletorDia dia={dia} mudarDia={mudarDia} />}
     <View style={estilo.linha}>
-      <Botao titulo="Inclusão rápida" onPress={() => app.abrir('atendimento', 'Inclusão rápida', { dia })} />
+      <Botao titulo="Incluir" rotulo="Incluir pet agora" icone="mais" onPress={() => app.abrir('atendimento', 'Inclusão rápida', { dia })} />
       {!somenteDia && dia === hoje && (app.rotaEmAndamento ? <Botao titulo="Voltar à rota" onPress={app.abrirMapa} /> : <>
-        <Botao titulo="Buscar" rotulo="Rota de retirada" tipo="leve"
+        <Botao titulo="Buscar" rotulo="Buscar pets, rota de retirada" tipo="leve"
           onPress={() => app.abrir('planejarRota', 'Rota de retirada', { tipo: 'retirada' })} />
-        <Botao titulo="Devolver" rotulo="Rota de entrega" tipo="leve"
+        <Botao titulo="Devolver" rotulo="Devolver pets, rota de entrega" tipo="leve"
           onPress={() => app.abrir('planejarRota', 'Rota de entrega', { tipo: 'entrega' })} />
       </>)}
     </View>
     <View style={[estilo.linha, { flexWrap: 'nowrap', gap: 4 }]}>
       {([[null, 'Todos'], ...estados] as [Status | null, string][]).map(([id, titulo]) => {
         const total = itens.filter(item => !id || item.statusOperacional === id).length;
-        return <Botao key={titulo} compacto icone={String(total)} titulo={titulo} rotulo={titulo + ', ' + contar(total, 'animal', 'animais')}
-          selecionado={filtro === id} tipo={filtro === id ? 'primario' : 'leve'} onPress={() => mudarFiltro(id)} />;
+        return <Botao key={titulo} compacto numero={total} titulo={titulo} rotulo={titulo + ', ' + contar(total, 'animal', 'animais')}
+          selecionado={filtro === id} tipo="leve" onPress={() => mudarFiltro(id)} />;
       })}
     </View>
     {sobCustodia > 0 && <Texto>{contar(sobCustodia, 'animal', 'animais')} sob responsabilidade do petshop</Texto>}
@@ -578,23 +590,23 @@ export function Operacional({ app, dia, mudarDia, somenteDia }: PropsAba & { som
         return <View key={item.id} style={estilo.painel}>
           <CartaoAnimal item={item} />
           {anterior && <Texto>Recebido em dia anterior · {dataHora(recebidoEm)}</Texto>}
-          <Texto suave>Serviço planejado: {faixaHoraria(item.bloco.inicio, item.bloco.fim, dia)}</Texto>
-          <Texto>Ida: {transporte(item.modalidadeRetirada)} · Volta: {transporte(item.modalidadeDevolucao)}</Texto>
+          <Texto suave>{faixaHoraria(item.bloco.inicio, item.bloco.fim, dia)}. {transporte(item.modalidadeRetirada, item.modalidadeDevolucao)}</Texto>
           {((aguardando && item.modalidadeRetirada === 'PETSHOP') || (recebido && item.modalidadeDevolucao === 'PETSHOP')) &&
-            <Texto>Endereço: {item.animal.cliente.endereco}</Texto>}
+            <View style={{ flexDirection: 'row', gap: 6 }}><Icone nome="local" tamanho={20} cor={cores.suave} />
+              <View style={{ flex: 1 }}><Texto>{item.animal.cliente.endereco}</Texto></View></View>}
           {item.observacoes && <Texto suave>{item.observacoes}</Texto>}
           {aguardando && <Botao titulo={item.modalidadeRetirada === 'PETSHOP' ? 'Confirmar retirada' : 'Confirmar recebimento'}
             disabled={envio.ocupado} onPress={() => envio.executar(async enviar => {
               await enviar('/atendimentos/' + item.id + '/status', 'PATCH', { status: 'RECEBIDO' });
               app.atualizar();
             })} />}
-          {recebido && <View style={estilo.linha}>
-            <Botao titulo={item.modalidadeDevolucao === 'PETSHOP' ? 'Confirmar devolução' : 'Confirmar entrega'} tipo="verde"
+          {recebido && <>
+            <Botao titulo={item.modalidadeDevolucao === 'PETSHOP' ? 'Confirmar devolução' : 'Confirmar entrega'}
               onPress={() => app.abrir('entrega', 'Finalizar atendimento', { item })} />
-            <Botao titulo="Incluir outro animal" tipo="leve" onPress={() => app.abrir('atendimento', 'Inclusão rápida', {
+            <Botao titulo="Incluir outro animal" tipo="discreto" onPress={() => app.abrir('atendimento', 'Inclusão rápida', {
               dia, clienteInicial: item.animal.cliente, bloco: item.bloco
             })} />
-          </View>}
+          </>}
         </View>;
       })}
     </Estado>

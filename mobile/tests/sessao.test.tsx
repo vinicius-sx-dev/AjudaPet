@@ -32,14 +32,14 @@ test('login mostra erro e permite nova tentativa, armazenando token somente apó
   expect(salvarSessao).not.toHaveBeenCalled();
   await act(async () => fireEvent.press(tela.getByText('Entrar')));
   await waitFor(() => expect(salvarSessao).toHaveBeenCalledWith('fixture'));
-  await waitFor(() => expect(tela.getByText('Configurações')).toBeTruthy());
+  await waitFor(() => expect(tela.getByLabelText('Configurações')).toBeTruthy());
 });
 test('restaura sessão e permite sair pelas configurações', async () => {
   lerSessao.mockResolvedValue('fixture');
   const tela = render(<App />);
-  await waitFor(() => expect(tela.getByText('Configurações')).toBeTruthy());
+  await waitFor(() => expect(tela.getByLabelText('Configurações')).toBeTruthy());
   expect(api).toHaveBeenCalledWith('/auth/me', expect.objectContaining({ token: 'fixture' }));
-  fireEvent.press(tela.getByText('Configurações'));
+  fireEvent.press(tela.getByLabelText('Configurações'));
   await act(async () => fireEvent.press(tela.getByText('Sair da sessão')));
   await waitFor(() => expect(apagarSessao).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(tela.getByText('Entrar')).toBeTruthy());
@@ -87,8 +87,8 @@ test.each([true, false])('abrir WhatsApp com sucesso=%s exige confirmação e tr
     return [];
   });
   const tela = render(<App />);
-  await waitFor(() => expect(tela.getByText('Configurações')).toBeTruthy());
-  await act(async () => fireEvent.press(tela.getByText('Clientes')));
+  await waitFor(() => expect(tela.getByLabelText('Configurações')).toBeTruthy());
+  await act(async () => fireEvent.press(tela.getByRole('tab', { name: 'Clientes' })));
   await waitFor(() => expect(tela.getByText('Realizar cobrança')).toBeTruthy());
   await act(async () => fireEvent.press(tela.getByText('Realizar cobrança')));
   await act(async () => fireEvent.press(await tela.findByText('Abrir no WhatsApp')));

@@ -1,4 +1,4 @@
-export type Aba = 'Agenda' | 'Operacional' | 'Clientes' | 'Gestão';
+export type Aba = 'Agenda' | 'Operacional' | 'Clientes' | 'Gestão' | 'Ajuda';
 
 // Só um movimento claramente horizontal conta, para não disputar a rolagem nem o arraste das alças.
 export const gestoHorizontal = (dx: number, dy: number, minimo: number): boolean =>

@@ -98,6 +98,10 @@ Se o celular não acessar a API, abra `http://IP_DO_COMPUTADOR:4000/health` no p
 
 Para login inválido, confira a conta usada no primeiro seed e o código de resposta. Alterar as variáveis e rodar o seed novamente preserva as credenciais existentes. Para falha da migração, confirme se a URL usa MySQL, se o usuário tem privilégio sobre o schema informado e se a senha na URL está codificada. Consulte o identificador da requisição nos logs da API para falhas HTTP. Para incompatibilidade do Expo, rode `npx expo install --check`.
 
+A aba **Ajuda** ensina a usar o aplicativo com vídeos curtos e passo a passo. Para alterar textos ou regravar vídeos, veja [docs/AJUDA.md](docs/AJUDA.md).
+
+Quem já tem o aplicativo instalado precisa de um build nativo novo, porque a interface usa `expo-video`, `expo-font` e `react-native-svg`.
+
 ## 5. Testar
 
 Para os testes de integração, crie um schema **descartável** separado e um usuário exclusivo. Em Docker, abra a sessão administrativa com `docker compose exec mysql mysql -u root -p`. Em MySQL nativo, use `mysql -u root -p`.

@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { View } from 'react-native';
-import { Botao, Campo, Erro, Estado, Texto, estilo, useAtraso, useDados, useEnvio } from './ui';
-import { reais, dataHora } from './formatos';
+import { Text, View } from 'react-native';
+import { Botao, Campo, Erro, Estado, Medida, Texto, estilo, useAtraso, useDados, useEnvio } from './ui';
+import { contar, reais, dataHora } from './formatos';
 import type { Alerta, Cursor, FaixaAtraso, Paginas, PropsTela, RelatorioAtraso, RelatorioDiario } from './tipos';
 
 const filtros: [string, string][] = [['VENCIDO', 'Vencido'], ['INADIMPLENTE', '7 dias ou mais'], ['A_VENCER', 'A vencer'], ['QUITADO', 'Quitado']];
@@ -26,11 +26,11 @@ export function Inadimplencia({ app, id, data }: PropsTela & Paginas['inadimplen
     {!id && <>
       <Campo rotulo="Buscar tutor ou pet" value={busca} onChangeText={valor => { definirBusca(valor); definirPagina(1); }} />
       <View style={estilo.linha}>{filtros.map(([chave, titulo]) =>
-        <Botao key={chave} titulo={titulo} tipo={filtro === chave ? 'primario' : 'leve'} selecionado={filtro === chave}
+        <Botao key={chave} titulo={titulo} tipo="leve" selecionado={filtro === chave}
           onPress={() => { definirFiltro(chave); definirFaixa(''); definirPagina(1); }} />)}</View>
       {['VENCIDO', 'INADIMPLENTE'].includes(filtro) && <View style={estilo.linha}>
         {['', '1-6', '7-14', '15-30', '31+'].map(valor => <Botao key={valor} titulo={valor ? valor + ' dias' : 'Todas as faixas'}
-          tipo={faixa === valor ? 'primario' : 'leve'} selecionado={faixa === valor}
+          tipo="leve" selecionado={faixa === valor}
           onPress={() => { definirFaixa(valor); definirPagina(1); }} />)}
       </View>}
       <Botao tipo="leve" titulo={ordem === 'saldo' ? 'Ordenar por maior atraso' : 'Ordenar por maior saldo'}
@@ -41,14 +41,14 @@ export function Inadimplencia({ app, id, data }: PropsTela & Paginas['inadimplen
       {dados && <>
         <View style={estilo.painel}>
           <Texto suave>Corte em {dataHora(dados.corte)}</Texto>
-          <Texto>A receber {reais(dados.resumo.receber.saldo)} · A vencer {reais(dados.resumo.aVencer.saldo)}</Texto>
-          <Texto>Vencido {reais(dados.resumo.vencido.saldo)} · 7 dias ou mais {reais(dados.resumo.inadimplente.saldo)}</Texto>
-          <Texto suave>{dados.resumo.filtrado.clientes} clientes · {dados.resumo.filtrado.atendimentos} atendimentos · {dados.resumo.filtrado.pets} pets · {dados.resumo.filtrado.servicos} serviços</Texto>
+          {faixas.map(([chave, rotulo]) => <Medida key={chave} rotulo={rotulo} valor={reais(dados.resumo[chave].saldo)} forte={chave === 'receber'} />)}
+          <Texto suave>{contar(dados.resumo.filtrado.clientes, 'cliente', 'clientes')}, {contar(dados.resumo.filtrado.atendimentos, 'atendimento', 'atendimentos')}, {contar(dados.resumo.filtrado.pets, 'pet', 'pets')}, {contar(dados.resumo.filtrado.servicos, 'serviço', 'serviços')}</Texto>
         </View>
         {!dados.itens.length && <Texto suave>Nenhuma dívida nesta seleção.</Texto>}
         {dados.itens.map(item => <View key={item.id} style={estilo.painel}>
-          <Texto>{item.nome} · {item.atendimentos} atendimentos</Texto>
-          <Texto>Vencido {reais(item.saldoVencido)} · Maior atraso {item.dias} dias</Texto>
+          <Text style={estilo.subtitulo}>{item.nome}</Text>
+          <Texto suave>{contar(item.atendimentos, 'atendimento', 'atendimentos')}, maior atraso de {contar(item.dias, 'dia', 'dias')}</Texto>
+          <Medida rotulo="Vencido" valor={reais(item.saldoVencido)} />
           {!id && <Botao titulo="Detalhar dívidas" tipo="leve" onPress={() => app.abrir('inadimplencia', item.nome, { id: item.id, data })} />}
           {id && <>
             {item.dividas.map(divida => <View key={divida.id} style={estilo.painel}>

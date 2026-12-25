@@ -88,7 +88,7 @@ export function FormRecorrencia({ app, serie }: PropsTela & Paginas['formRecorre
       </View>
       <Estado recurso={animais} vazio={animais.dados?.length === 0 && 'Nenhum animal cadastrado.'}>
         <View style={estilo.linha}>{animais.dados?.map(pet => <Botao key={pet.id} titulo={pet.nome}
-          tipo={animal?.id === pet.id ? 'primario' : 'leve'} selecionado={animal?.id === pet.id} onPress={() => mudarAnimal(pet)} />)}</View>
+          tipo="leve" selecionado={animal?.id === pet.id} onPress={() => mudarAnimal(pet)} />)}</View>
       </Estado>
     </> : <>
       {campo('Buscar cliente ou animal', busca, mudarBusca)}
@@ -99,9 +99,9 @@ export function FormRecorrencia({ app, serie }: PropsTela & Paginas['formRecorre
     </>}
     <Text style={estilo.subtitulo}>Dias da semana</Text>
     <View style={estilo.linha}>
-      {dias.map((dia, i) => <Botao key={dia} titulo={dia} tipo={selecao.includes(i + 1) ? 'primario' : 'leve'}
+      {dias.map((dia, i) => <Botao key={dia} titulo={dia} tipo="leve"
         selecionado={selecao.includes(i + 1)} onPress={() => mudarSelecao(alternar(selecao, i + 1))} />)}
-      <Botao titulo="Todos os dias" tipo={selecao.length === 7 ? 'primario' : 'leve'} selecionado={selecao.length === 7}
+      <Botao titulo="Todos os dias" tipo="leve" selecionado={selecao.length === 7}
         onPress={() => mudarSelecao(selecao.length === 7 ? [] : [1, 2, 3, 4, 5, 6, 7])} />
     </View>
     {campo('Data inicial (DD/MM/AAAA)', inicioLocal, mudarInicio)}
@@ -113,7 +113,7 @@ export function FormRecorrencia({ app, serie }: PropsTela & Paginas['formRecorre
     <Estado recurso={catalogo}>
       <View style={estilo.linha}>{catalogo.dados?.filter(s => s.ativo || servicoIds.includes(s.id)).map(s => <Botao key={s.id}
         titulo={s.ativo ? s.nome : s.nome + ' (desativado)'} selecionado={servicoIds.includes(s.id)}
-        tipo={servicoIds.includes(s.id) ? 'primario' : 'leve'} onPress={() => mudarServicos(alternar(servicoIds, s.id))} />)}</View>
+        tipo="leve" onPress={() => mudarServicos(alternar(servicoIds, s.id))} />)}</View>
     </Estado>
     {campo('Valor previsto (R$)', valor, mudarValor, { keyboardType: 'decimal-pad' })}
     {campo('Observações', observacoes, mudarObs)}
@@ -147,7 +147,7 @@ function Resolver({ app, serie, item, aoResolver }: PropsTela & { serie: SerieFi
   });
   return <>
     <View style={estilo.linha}>{([['associar', 'Associar visita'], ['remarcar', 'Remarcar esta ocorrência'], ['pular', 'Pular data']] as [Acao, string][]).map(([valor, titulo]) =>
-      <Botao key={valor} titulo={titulo} tipo={acao === valor ? 'primario' : 'leve'} onPress={() => mudarAcao(valor)} />)}</View>
+      <Botao key={valor} titulo={titulo} tipo="leve" selecionado={acao === valor} onPress={() => mudarAcao(valor)} />)}</View>
     {acao === 'associar' && <Estado recurso={agenda} vazio={candidatos?.length === 0 && 'Nenhuma visita manual aguardando para este pet.'}>
       {candidatos?.map(a => <Botao key={a.id} titulo={'Vincular visita #' + a.id} disabled={envio.ocupado}
         onPress={() => confirmar({ atendimentoId: a.id })} />)}

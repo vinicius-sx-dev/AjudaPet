@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Paginacao } from './gestao';
 import { Botao, Campo, Estado, Texto, estilo, useAtraso, useDados } from './ui';
-import { reais } from './formatos';
+import { contar, reais } from './formatos';
 import type { Pagina, Paginas, Pontuacao, PropsTela } from './tipos';
 
 export function Ranking({ app }: PropsTela) {
@@ -16,12 +16,12 @@ export function Ranking({ app }: PropsTela) {
   return <>
     <Campo rotulo="Buscar tutor ou animal no ranking" value={busca} onChangeText={valor => { mudarPagina(1); mudarBusca(valor); }} />
     <View style={estilo.linha}>{[['', 'Todos'], ['sem-atraso', 'Sem atraso'], ['com-atraso', 'Com atraso']].map(([valor, titulo]) =>
-      <Botao key={titulo} titulo={titulo} tipo={filtro === valor ? 'primario' : 'leve'} selecionado={filtro === valor}
+      <Botao key={titulo} titulo={titulo} tipo="leve" selecionado={filtro === valor}
         onPress={() => { mudarPagina(1); mudarFiltro(valor); }} />)}</View>
     <Estado recurso={recurso} vazio={recurso.dados?.total === 0 && 'Nenhum cliente encontrado.'}>
       {recurso.dados?.itens.map(item => <View key={item.id} style={estilo.painel}>
-        <Text style={estilo.subtitulo}>{item.posicao}. {item.nome} · {item.score} pontos</Text>
-        <Texto>{item.visitas ? item.visitas + ' visitas · ' + item.servicos + ' serviços' : 'Sem histórico'}</Texto>
+        <Text style={estilo.subtitulo}>{item.posicao}. {item.nome} · {contar(item.score, 'ponto', 'pontos')}</Text>
+        <Texto>{item.visitas ? contar(item.visitas, 'visita', 'visitas') + ', ' + contar(item.servicos, 'serviço', 'serviços') : 'Sem histórico'}</Texto>
         <Texto>{reais(item.saldo)} em aberto{item.atraso ? ' · Com atraso' : ''}</Texto>
         <Botao titulo="Detalhar pontuação" tipo="leve" onPress={() => app.abrir('score', item.nome, { id: item.id })} />
       </View>)}

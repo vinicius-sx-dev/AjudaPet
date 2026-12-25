@@ -6,62 +6,119 @@ import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from 'expo-crypt
 import * as SecureStore from 'expo-secure-store';
 
 import { useFeedback } from './feedback';
-import { cores } from './theme';
+import { cores, fontes } from './theme';
+import { Icone, Mascote, type NomeIcone } from './marca';
 import { ErroVisivel, mensagemDaFalha } from './erros';
 import type { Enviar, Requisitar } from './tipos';
 
-export { cores };
+export { cores, fontes };
 
 export const estilo = StyleSheet.create({
-  pagina: { padding: 16, gap: 16, paddingBottom: 28 },
-  painel: { backgroundColor: cores.cartao, borderRadius: 16, shadowColor: cores.texto, shadowOpacity: 0.08, shadowRadius: 9, shadowOffset: { width: 0, height: 3 }, elevation: 1, padding: 12, gap: 8, borderWidth: 1, borderColor: cores.borda },
-  horario: { fontSize: 17, fontWeight: '700', color: cores.texto, fontVariant: ['tabular-nums'] },
-  valor: { fontSize: 14, fontWeight: '600', color: cores.texto, fontVariant: ['tabular-nums'] },
-  titulo: { fontSize: 25, fontWeight: '700', color: cores.texto },
-  subtitulo: { fontSize: 17, fontWeight: '700', color: cores.texto },
-  texto: { fontSize: 15, color: cores.texto, lineHeight: 21 },
+  pagina: { padding: 16, gap: 16, paddingBottom: 32 },
+  painel: { backgroundColor: cores.cartao, borderRadius: 18, padding: 14, gap: 10, borderWidth: 1, borderColor: cores.borda },
+  horario: { fontSize: 21, fontFamily: fontes.titulo, color: cores.texto },
+  valor: { fontSize: 16, fontWeight: '600', color: cores.texto, fontVariant: ['tabular-nums'] },
+  titulo: { fontSize: 28, fontFamily: fontes.titulo, color: cores.texto, lineHeight: 33 },
+  subtitulo: { fontSize: 19, fontFamily: fontes.titulo, color: cores.texto, lineHeight: 24 },
+  texto: { fontSize: 16, color: cores.texto, lineHeight: 23 },
   suave: { fontSize: 14, color: cores.suave, lineHeight: 20 },
   linha: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
-  campo: { minHeight: 48, borderColor: cores.campoBorda, borderWidth: 1, borderRadius: 12, padding: 11, color: cores.texto, backgroundColor: cores.cartao },
-  botao: { minHeight: 48, minWidth: 48, paddingVertical: 10, paddingHorizontal: 13, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
-  erro: { color: cores.vermelho, backgroundColor: cores.vermelhoClaro, borderRadius: 12, padding: 8, fontSize: 14 }
+  campo: { minHeight: 52, borderColor: cores.campoBorda, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 17, color: cores.texto, backgroundColor: cores.cartao },
+  botao: { minHeight: 48, minWidth: 48, paddingVertical: 10, paddingHorizontal: 15, borderRadius: 14, borderWidth: 1, borderColor: 'transparent', justifyContent: 'center', alignItems: 'center' },
+  erro: { color: cores.vermelho, backgroundColor: cores.vermelhoClaro, borderRadius: 12, padding: 12, fontSize: 15, lineHeight: 21 }
 });
 
+type TipoBotao = 'primario' | 'leve' | 'discreto' | 'perigo' | 'whatsapp';
 interface PropsBotao {
   titulo: string; onPress?: (evento: GestureResponderEvent) => unknown; disabled?: boolean;
-  tipo?: 'primario' | 'leve' | 'perigo' | 'verde' | 'whatsapp'; selecionado?: boolean; compacto?: boolean; icone?: string;
+  tipo?: TipoBotao; selecionado?: boolean; compacto?: boolean; icone?: NomeIcone; numero?: number;
   // Usado quando o texto visível é curto demais para o leitor de tela.
-  rotulo?: string; expandido?: boolean;
+  rotulo?: string; expandido?: boolean; soIcone?: boolean;
 }
 
-export function Botao({ titulo, onPress, disabled, tipo = 'primario', selecionado, compacto, icone, rotulo, expandido }: PropsBotao) {
-  const leve = tipo === 'leve';
+function coresBotao(tipo: TipoBotao, escolhido: boolean, pressionado: boolean) {
+  if (escolhido) return { fundo: pressionado ? cores.tintaPressionada : cores.tinta, borda: cores.tinta, texto: cores.cartao };
+  if (tipo === 'primario') return { fundo: pressionado ? cores.marcaPressionada : cores.marca, borda: 'transparent', texto: cores.cartao };
+  if (tipo === 'whatsapp') return { fundo: cores.whatsapp, borda: 'transparent', texto: cores.cartao };
+  const texto = tipo === 'perigo' ? cores.vermelho : tipo === 'discreto' ? cores.marcaPressionada : cores.texto;
+  return { fundo: pressionado ? cores.marcaClara : tipo === 'leve' ? cores.cartao : 'transparent',
+    borda: tipo === 'leve' ? cores.campoBorda : 'transparent', texto };
+}
+
+export function Botao({ titulo, onPress, disabled, tipo = 'primario', selecionado, compacto, icone, numero, rotulo, expandido, soIcone }: PropsBotao) {
   const { emitir, reduzir: movimentoReduzido } = useFeedback();
   const escala = useRef(new Animated.Value(1)).current;
   const animar = (toValue: number, duration: number) => {
     if (!movimentoReduzido) Animated.timing(escala, { toValue, duration, useNativeDriver: true }).start();
   };
-  const cor = tipo === 'perigo' ? cores.vermelho : tipo === 'verde' ? cores.verde : tipo === 'whatsapp' ? cores.whatsapp : cores.marca;
+  const { texto } = coresBotao(tipo, Boolean(selecionado), false);
   return <Pressable
     accessibilityRole="button" accessibilityLabel={rotulo ?? titulo}
     accessibilityState={{ disabled: Boolean(disabled), selected: Boolean(selecionado), ...(expandido !== undefined && { expanded: expandido }) }}
     disabled={disabled} onPress={onPress && (evento => { emitir('toque'); onPress(evento); })}
     onPressIn={() => animar(0.98, 80)} onPressOut={() => animar(1, 130)}
-    style={({ pressed }) => [estilo.botao, compacto && { flex: 1, paddingHorizontal: 2, paddingVertical: 5, minHeight: 48 }, { backgroundColor: leve ? cores.marcaClara : pressed && cor === cores.marca ? cores.marcaPressionada : cor, opacity: disabled ? 0.45 : pressed && (leve || cor !== cores.marca) ? 0.78 : 1 }]}
-  ><Animated.View style={{ alignItems: 'center', transform: [{ scale: escala }] }}>
-    {icone && <Text accessible={false} style={{ color: leve ? cores.marcaPressionada : cores.cartao, fontSize: 16 }}>{icone}</Text>}
-    <Text style={{ color: leve ? cores.marcaPressionada : cores.cartao, fontWeight: '700', fontSize: compacto ? 12 : 14 }} numberOfLines={compacto ? 1 : undefined}>{titulo}</Text>
-    </Animated.View>
+    style={({ pressed }) => {
+      const { fundo, borda } = coresBotao(tipo, Boolean(selecionado), pressed);
+      return [estilo.botao, compacto && { flex: 1, paddingHorizontal: 2, paddingVertical: 6 }, (tipo === 'discreto' || tipo === 'perigo') && { paddingHorizontal: 8 },
+        { backgroundColor: fundo, borderColor: borda, opacity: disabled ? 0.45 : 1 }];
+    }}
+  ><Animated.View style={[{ alignItems: 'center', justifyContent: 'center', transform: [{ scale: escala }] },
+    !compacto && { flexDirection: 'row', gap: 8 }]}>
+    {numero !== undefined && <Text style={{ color: texto, fontSize: 20, lineHeight: 24, fontFamily: fontes.titulo }}>{numero}</Text>}
+    {icone && <Icone nome={icone} tamanho={20} cor={texto} />}
+    {!soIcone && <Text style={{ color: texto, fontFamily: fontes.forte, fontSize: compacto ? 13 : 16, flexShrink: 1, textAlign: 'center' }}
+      numberOfLines={compacto ? 1 : undefined}>{titulo}</Text>}
+  </Animated.View></Pressable>;
+}
+
+export function Grupo({ titulo, children }: { titulo?: string; children: ReactNode }) {
+  return <View style={{ gap: 8 }}>
+    {titulo && <Text accessibilityRole="header" style={estilo.subtitulo}>{titulo}</Text>}
+    <View style={[estilo.painel, { padding: 0, gap: 0, overflow: 'hidden' }]}>{children}</View>
+  </View>;
+}
+
+interface PropsItem {
+  titulo: string; descricao?: string; icone?: NomeIcone; figura?: ReactNode; valor?: string; onPress: () => unknown;
+  disabled?: boolean; ligado?: boolean;
+}
+
+// Linha de menu. Com "ligado", funciona como interruptor em vez de abrir outra tela.
+export function Item({ titulo, descricao, icone, figura, valor, onPress, disabled, ligado }: PropsItem) {
+  const { emitir } = useFeedback();
+  const chave = ligado !== undefined;
+  return <Pressable accessibilityRole={chave ? 'switch' : 'button'} accessibilityLabel={valor ? titulo + ', ' + valor : titulo} accessibilityHint={descricao}
+    accessibilityState={{ disabled: Boolean(disabled), ...(chave && { checked: ligado }) }} disabled={disabled}
+    onPress={() => { emitir('toque'); onPress(); }}
+    style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 60, paddingHorizontal: 14, paddingVertical: 10,
+      borderBottomWidth: StyleSheet.hairlineWidth, borderColor: cores.borda, backgroundColor: pressed ? cores.marcaClara : cores.cartao, opacity: disabled ? 0.45 : 1 })}>
+    {figura ?? (icone && <Icone nome={icone} cor={cores.marca} />)}
+    <View style={{ flex: 1 }}>
+      <Text style={{ fontFamily: fontes.forte, fontSize: 17, color: cores.texto }}>{titulo}</Text>
+      {descricao && <Text style={estilo.suave}>{descricao}</Text>}
+    </View>
+    {valor && <Text style={estilo.valor}>{valor}</Text>}
+    {chave ? <Text style={{ fontFamily: fontes.forte, fontSize: 15, color: ligado ? cores.cartao : cores.suave, backgroundColor: ligado ? cores.tinta : cores.fundo,
+      paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10, overflow: 'hidden' }}>{ligado ? 'Ligado' : 'Desligado'}</Text>
+      : <Icone nome="avancar" tamanho={18} cor={cores.suave} />}
   </Pressable>;
+}
+
+// Rótulo à esquerda e valor alinhado à direita, para comparar números na vertical.
+export function Medida({ rotulo, valor, forte }: { rotulo: string; valor: string; forte?: boolean }) {
+  return <View accessible accessibilityLabel={rotulo + ', ' + valor} style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 }}>
+    <Text style={[forte ? estilo.texto : estilo.suave, { flexShrink: 1 }]}>{rotulo}</Text>
+    <Text style={forte ? [estilo.horario] : estilo.valor}>{valor}</Text>
+  </View>;
 }
 
 interface PropsCampo extends TextInputProps { rotulo: string; erro?: string; inputRef?: Ref<ComponentRef<typeof TextInput>> }
 
 export function Campo({ rotulo, erro, inputRef, onFocus, onBlur, ...props }: PropsCampo) {
   const [foco, definirFoco] = useState(false);
-  return <View style={{ gap: 4 }}>
-    <Text style={estilo.suave}>{rotulo}</Text>
-    <TextInput ref={inputRef} accessibilityLabel={rotulo} placeholderTextColor={cores.suave} style={[estilo.campo, foco && { borderColor: cores.marca, borderWidth: 2 }, !!erro && { borderColor: cores.vermelho }]}
+  return <View style={{ gap: 6, flexGrow: 1 }}>
+    <Text style={[estilo.texto, { fontSize: 15 }]}>{rotulo}</Text>
+    <TextInput ref={inputRef} accessibilityLabel={rotulo} placeholderTextColor={cores.suave} style={[estilo.campo, foco && { borderColor: cores.tinta, borderWidth: 2 }, !!erro && { borderColor: cores.vermelho }]}
       onFocus={evento => { definirFoco(true); onFocus?.(evento); }} onBlur={evento => { definirFoco(false); onBlur?.(evento); }} {...props} />
     <Erro mensagem={erro} />
   </View>;
@@ -85,7 +142,10 @@ export function Estado({ recurso, vazio, children }: { recurso: EstadoRecurso; v
       <Erro mensagem={'Estes dados podem estar desatualizados. ' + recurso.erroAtualizacao} />
       <Botao titulo="Atualizar agora" tipo="leve" onPress={recurso.recarregar} />
     </>}
-    {vazio ? <Texto suave>{vazio}</Texto> : children}
+    {vazio ? <View style={{ alignItems: 'center', gap: 10, paddingVertical: 20, paddingHorizontal: 24 }}>
+      <Mascote tamanho={64} cor={cores.marcaBorda} />
+      <Text style={[estilo.suave, { textAlign: 'center' }]}>{vazio}</Text>
+    </View> : children}
   </>;
 }
 

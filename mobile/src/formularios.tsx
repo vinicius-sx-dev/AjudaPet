@@ -1,8 +1,9 @@
-import { useState, type Dispatch, type SetStateAction } from 'react';
+import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { Text, View } from 'react-native';
-import { Botao, Campo, Erro, Estado, Texto, estilo, useAtraso, useDados, useEnvio } from './ui';
+import { RostoPet } from './marca';
+import { Botao, Campo, Erro, Estado, Grupo, Item, Medida, Texto, estilo, useAtraso, useDados, useEnvio } from './ui';
 import { ErroVisivel } from './erros';
-import { instante, local, dinheiro, entradaLocal, faixaHoraria, centavos, decimal, reais } from './formatos';
+import { instante, local, dinheiro, dataBR, dataISO, entradaLocal, faixaHoraria, mascaraData, mascaraHora, contar, somarDias, valorEditavel, centavos, decimal, reais } from './formatos';
 
 import type {
   AnimalResumo, Bloco, Cliente, ClienteLista, ClientePerfil, Especie, Modalidade, Paginas, PropsCadastro, PropsTela, Servico, Teclado
@@ -53,7 +54,7 @@ export function Cadastro({ app, tipo, inicial = {}, clienteId, aoSalvar, voltar 
     {animal && <View style={estilo.linha}>
       <Texto>Espécie</Texto>
       {([[null, 'Não informada'], ['CAO', 'Cachorro'], ['GATO', 'Gato'], ['OUTRO', 'Outro']] as [Especie | null, string][]).map(([valor, titulo]) =>
-        <Botao key={titulo} titulo={titulo} tipo={(dados.especie ?? null) === valor ? 'primario' : 'leve'}
+        <Botao key={titulo} titulo={titulo} tipo="leve"
           selecionado={(dados.especie ?? null) === valor} disabled={envio.ocupado}
           onPress={() => definir(atual => ({ ...atual, especie: valor }))} />)}
     </View>}
@@ -69,13 +70,47 @@ export function Cadastro({ app, tipo, inicial = {}, clienteId, aoSalvar, voltar 
   </>;
 }
 
+const horaCompleta = (hora: string): boolean => /^\d{2}:\d{2}$/.test(hora);
+const minutos = (hora: string): number => Number(hora.slice(0, 2)) * 60 + Number(hora.slice(3));
+const comoHora = (total: number): string => String(Math.floor(total / 60) % 24).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0');
+
+function diaSeguinte(dia: string): string {
+  try { return dataBR(somarDias(dataISO(dia), 1)); } catch { return dia; }
+}
+
+// Dia, início e fim separados. O fim acompanha o início para manter a duração e passa para o dia seguinte se for menor.
 function CamposIntervalo({ inicio, fim, definirInicio, definirFim, soInicio = false, ocupado, envio }: {
   inicio: string; fim: string; definirInicio: (valor: string) => void; definirFim: (valor: string) => void;
   soInicio?: boolean; ocupado: boolean; envio: Envio;
 }) {
+  const [dia = '', de = ''] = inicio.split(' ');
+  const [, ate = ''] = fim.split(' ');
+  const viraODia = horaCompleta(de) && horaCompleta(ate) && ate < de;
+  function mudar(novoDia: string, novoDe: string, novoAte: string) {
+    definirInicio(novoDia + ' ' + novoDe);
+    definirFim((horaCompleta(novoDe) && horaCompleta(novoAte) && novoAte < novoDe ? diaSeguinte(novoDia) : novoDia) + ' ' + novoAte);
+  }
+  function mudarInicio(valor: string) {
+    const novo = mascaraHora(valor);
+    // Durante a digitação o campo fica incompleto, então a duração vem do último horário válido.
+    if (horaCompleta(novo) && horaCompleta(ate)) {
+      const mantida = duracao.current ?? 60;
+      mudar(dia, novo, comoHora(minutos(novo) + mantida));
+    } else mudar(dia, novo, ate);
+  }
+  const duracao = useRef<number | undefined>(undefined);
+  if (horaCompleta(de) && horaCompleta(ate)) duracao.current = (minutos(ate) - minutos(de) + 1440) % 1440;
   return <>
-    <Campo erro={falhaEm(envio, 'inicio', 'novoInicio')} rotulo="Início (DD/MM/AAAA HH:MM)" value={inicio} onChangeText={definirInicio} editable={!ocupado} />
-    {!soInicio && <Campo erro={falhaEm(envio, 'fim')} rotulo="Fim (DD/MM/AAAA HH:MM)" value={fim} onChangeText={definirFim} editable={!ocupado} />}
+    <Campo rotulo="Dia" value={dia} keyboardType="number-pad" onChangeText={valor => mudar(mascaraData(valor), de, ate)} editable={!ocupado}
+      placeholder="DD/MM/AAAA" />
+    <View style={{ flexDirection: 'row', gap: 12 }}>
+      <View style={{ flex: 1 }}><Campo rotulo="Início" value={de} keyboardType="number-pad" onChangeText={mudarInicio} editable={!ocupado}
+        placeholder="HH:MM" selectTextOnFocus /></View>
+      {!soInicio && <View style={{ flex: 1 }}><Campo rotulo="Fim" value={ate} keyboardType="number-pad"
+        onChangeText={valor => mudar(dia, de, mascaraHora(valor))} editable={!ocupado} placeholder="HH:MM" selectTextOnFocus /></View>}
+    </View>
+    {!soInicio && viraODia && <Texto suave>Termina no dia seguinte.</Texto>}
+    <Erro mensagem={falhaEm(envio, 'inicio', 'novoInicio', 'fim')} />
   </>;
 }
 
@@ -103,7 +138,7 @@ export function Transporte({ rotulo, valor, definir, ocupado }:
     <Texto>{rotulo}</Texto>
     <View style={estilo.linha}>
       {([['PETSHOP', 'Petshop'], ['PROPRIETARIO', 'Proprietário']] as [Modalidade, string][]).map(([id, titulo]) =>
-        <Botao key={id} titulo={titulo} tipo={valor === id ? 'primario' : 'leve'} selecionado={valor === id} onPress={() => definir(id)} disabled={ocupado} />
+        <Botao key={id} titulo={titulo} tipo="leve" selecionado={valor === id} onPress={() => definir(id)} disabled={ocupado} />
       )}
     </View>
   </View>;
@@ -119,7 +154,7 @@ export function FormAtendimento({ app, dia, item, bloco, clienteInicial, inicioL
   const [inicio, definirInicio] = useState(entradaLocal(inicioLivre ?? dia + ' 08:00'));
   const [fim, definirFim] = useState(entradaLocal(inicioLivre ? local(+new Date(instante(inicioLivre)) + 3600000) : dia + ' 09:00'));
   const [servicos, definirServicos] = useState(item?.servicos.map(servico => servico.servicoId) ?? []);
-  const [valor, definirValor] = useState(item?.valorPrevisto ?? '');
+  const [valor, definirValor] = useState(valorEditavel(item?.valorPrevisto ?? ''));
   const [observacoes, definirObs] = useState(item?.observacoes ?? '');
   const [retirada, definirRetirada] = useState<Modalidade>(item?.modalidadeRetirada ?? 'PETSHOP');
   const [devolucao, definirDevolucao] = useState<Modalidade>(item?.modalidadeDevolucao ?? 'PETSHOP');
@@ -148,25 +183,30 @@ export function FormAtendimento({ app, dia, item, bloco, clienteInicial, inicioL
       <Botao titulo="Abrir série para editar os futuros" tipo="leve"
         onPress={() => app.abrir('serie', 'Horário fixo', { id: ocorrencia.recorrenciaId })} />
     </>}
-    {item ? <Texto>{item.animal.nome} · {item.animal.cliente.nome}</Texto> : <>
+    {item ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <RostoPet especie={item.animal.especie} tamanho={50} />
+      <View style={{ flex: 1 }}><Text style={estilo.subtitulo}>{item.animal.nome}</Text><Texto suave>{item.animal.cliente.nome}</Texto></View>
+    </View> : <>
       {cliente
-        ? <View style={estilo.linha}><Texto>{cliente.nome}</Texto><Botao titulo="Trocar cliente" tipo="leve" onPress={() => { definirCliente(null); definirAnimal(null); }} disabled={envio.ocupado} /></View>
+        ? <View style={[estilo.linha, { justifyContent: 'space-between' }]}><Text style={estilo.subtitulo}>{cliente.nome}</Text><Botao titulo="Trocar cliente" tipo="discreto" onPress={() => { definirCliente(null); definirAnimal(null); }} disabled={envio.ocupado} /></View>
         : <>
           <Campo rotulo="Buscar cliente ou animal" value={busca} onChangeText={definirBusca} />
           <Estado recurso={clientes} vazio={clientes.dados?.length === 0 && 'Nenhum cliente encontrado.'}>
-            <View style={estilo.linha}>{clientes.dados?.map(registro => <Botao key={registro.id} titulo={registro.nome} tipo="leve" onPress={() => definirCliente(registro)} />)}</View>
+            <Grupo>{clientes.dados?.slice(0, 6).map(registro => <Item key={registro.id} titulo={registro.nome} icone="clientes"
+              descricao={contar(registro._count?.animais ?? 0, 'animal', 'animais')} onPress={() => definirCliente(registro)} />)}</Grupo>
+            {(clientes.dados?.length ?? 0) > 6 && <Texto suave>Mostrando 6 de {clientes.dados?.length}. Digite o nome do tutor ou do pet para achar os outros.</Texto>}
           </Estado>
-          <Botao titulo="Cadastrar cliente" tipo="leve" onPress={() => definirCadastro('cliente')} />
+          <Botao titulo="Cadastrar cliente" icone="mais" tipo="leve" onPress={() => definirCadastro('cliente')} />
         </>}
       {cliente && <>
-        <Texto>Animal</Texto>
+        <Text style={estilo.subtitulo}>Animal</Text>
         <Estado recurso={animais} vazio={animais.dados?.length === 0 && 'Nenhum animal cadastrado.'}>
           <View style={estilo.linha}>{animais.dados?.map(registro =>
-            <Botao key={registro.id} titulo={registro.nome} tipo={animal?.id === registro.id ? 'primario' : 'leve'}
+            <Botao key={registro.id} titulo={registro.nome} tipo="leve"
               selecionado={animal?.id === registro.id} onPress={() => definirAnimal(registro)} disabled={envio.ocupado} />
           )}</View>
         </Estado>
-        <Botao titulo="Cadastrar animal" tipo="leve" onPress={() => definirCadastro('animal')} disabled={envio.ocupado} />
+        <Botao titulo="Cadastrar animal" icone="mais" tipo="discreto" onPress={() => definirCadastro('animal')} disabled={envio.ocupado} />
       </>}
     </>}
     <Text style={estilo.subtitulo}>Horário planejado</Text>
@@ -174,7 +214,7 @@ export function FormAtendimento({ app, dia, item, bloco, clienteInicial, inicioL
       <View style={estilo.linha}>
         <Botao titulo="Novo intervalo" tipo={blocoId ? 'leve' : 'primario'} selecionado={!blocoId} onPress={() => definirBloco(null)} disabled={envio.ocupado} />
         {blocos.dados?.map(registro => <Botao key={registro.id} titulo={faixaHoraria(registro.inicio, registro.fim, dia)}
-          tipo={blocoId === registro.id ? 'primario' : 'leve'} selecionado={blocoId === registro.id}
+          tipo="leve" selecionado={blocoId === registro.id}
           onPress={() => definirBloco(registro.id)} disabled={envio.ocupado} />)}
       </View>
     </Estado>
@@ -184,7 +224,7 @@ export function FormAtendimento({ app, dia, item, bloco, clienteInicial, inicioL
       <Estado recurso={catalogo} vazio={ativos?.length === 0 && 'Cadastre ou ative um serviço nas configurações.'}>
         <View style={estilo.linha}>{ativos?.map(servico => <Botao key={servico.id}
           titulo={item?.servicos.find(antigo => antigo.servicoId === servico.id)?.nomeServicoSnapshot ?? servico.nome}
-          tipo={servicos.includes(servico.id) ? 'primario' : 'leve'} selecionado={servicos.includes(servico.id)}
+          tipo="leve" selecionado={servicos.includes(servico.id)}
           onPress={() => definirServicos(atuais => atuais.includes(servico.id) ? atuais.filter(id => id !== servico.id) : [...atuais, servico.id])}
           disabled={envio.ocupado} />)}</View>
       </Estado>
@@ -193,7 +233,7 @@ export function FormAtendimento({ app, dia, item, bloco, clienteInicial, inicioL
       <Transporte rotulo="Quem leva o animal ao petshop?" valor={retirada} definir={definirRetirada} ocupado={envio.ocupado} />
       <Transporte rotulo="Quem devolve ou retira o animal?" valor={devolucao} definir={definirDevolucao} ocupado={envio.ocupado} />
       {!item && <Botao titulo={recebido ? 'Já recebido ✓' : 'Ainda aguardando'} selecionado={recebido}
-        tipo={recebido ? 'primario' : 'leve'} disabled={envio.ocupado} onPress={() => definirRecebido(atual => !atual)} />}
+        tipo="leve" disabled={envio.ocupado} onPress={() => definirRecebido(atual => !atual)} />}
     </>}
     <Erro mensagem={falhaFora(envio, 'inicio', 'fim', 'valorPrevisto')} />
     <Botao titulo={envio.ocupado ? 'Salvando…' : somenteMover ? 'Mover atendimento' : 'Salvar atendimento'} disabled={envio.ocupado}
@@ -215,7 +255,7 @@ export function FormAtendimento({ app, dia, item, bloco, clienteInicial, inicioL
 
 export function FormEntrega({ app, item }: PropsTela & Paginas['entrega']) {
   const saldo = useDados<ClientePerfil>(app.requisitar, '/clientes/' + item.animal.clienteId, app.versao);
-  const [valor, definirValor] = useState(item.valorPrevisto);
+  const [valor, definirValor] = useState(valorEditavel(item.valorPrevisto));
   const [pagamento, definirPagamento] = useState('0,00');
   const envio = useEnvio(app.requisitar);
   const devedor = saldo.dados && centavos(saldo.dados.saldo);
@@ -226,12 +266,14 @@ export function FormEntrega({ app, item }: PropsTela & Paginas['entrega']) {
     // Valor ainda incompleto. A validação acontece ao confirmar.
   }
   return <>
-    <Texto>{item.animal.nome} · {item.animal.cliente.nome}</Texto>
+    <Text style={estilo.subtitulo}>{item.animal.nome}, de {item.animal.cliente.nome}</Text>
     <Campo erro={falhaEm(envio, 'valorFinal')} rotulo="Valor final (R$)" value={valor} onChangeText={definirValor} keyboardType="decimal-pad" editable={!envio.ocupado} />
     <Campo erro={falhaEm(envio, 'pagamentoRecebido')} rotulo="Pagamento recebido (R$)" value={pagamento} onChangeText={definirPagamento} keyboardType="decimal-pad" editable={!envio.ocupado} />
     <Estado recurso={saldo}>{saldo.dados && <>
-      <Texto>Saldo antes da entrega: {reais(saldo.dados.saldo)}</Texto>
-      {saldoPrevisto && <Texto>Saldo previsto após a entrega: {reais(saldoPrevisto)}</Texto>}
+      <View style={estilo.painel}>
+        <Medida rotulo="Devia antes" valor={reais(saldo.dados.saldo)} />
+        {saldoPrevisto && <Medida forte rotulo="Fica devendo" valor={reais(saldoPrevisto)} />}
+      </View>
       {centavos(saldo.dados.saldo) > 0n && <Texto suave>O pagamento abate as dívidas mais antigas, depois esta visita.</Texto>}
     </>}</Estado>
     <Erro mensagem={falhaFora(envio, 'valorFinal', 'pagamentoRecebido')} />
@@ -245,7 +287,7 @@ export function FormEntrega({ app, item }: PropsTela & Paginas['entrega']) {
 }
 
 export function FormFinanceiro({ app, rota, metodo, titulo, inicial = '', correcao }: PropsTela & Paginas['financeiro']) {
-  const [valor, definirValor] = useState(inicial);
+  const [valor, definirValor] = useState(valorEditavel(inicial));
   const [nota, definirNota] = useState('');
   const envio = useEnvio(app.requisitar);
   return <>
@@ -267,7 +309,7 @@ export function FormServico({ app, servico }: PropsTela & Paginas['servico']) {
   const envio = useEnvio(app.requisitar);
   return <>
     <Campo erro={falhaEm(envio, 'nome')} rotulo="Nome do serviço" value={nome} onChangeText={definirNome} editable={!envio.ocupado} />
-    <Botao titulo={ativo ? 'Ativo ✓' : 'Desativado'} tipo={ativo ? 'primario' : 'leve'} onPress={() => definirAtivo(atual => !atual)} disabled={envio.ocupado} />
+    <Botao titulo={ativo ? 'Ativo ✓' : 'Desativado'} selecionado={ativo} tipo="leve" onPress={() => definirAtivo(atual => !atual)} disabled={envio.ocupado} />
     <Erro mensagem={falhaFora(envio, 'nome')} />
     <Botao titulo={envio.ocupado ? 'Salvando…' : 'Salvar serviço'} disabled={envio.ocupado} onPress={() =>
       envio.executar(async enviar => {

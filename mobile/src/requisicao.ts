@@ -25,8 +25,8 @@ async function requisicao<T>(base: string | undefined, rota: string,
         body: dados === undefined ? undefined : JSON.stringify(dados)
       });
     } catch {
-      if (expirou || metodo !== 'GET') {
-        throw new ErroVisivel(metodo === 'GET'
+      if (expirou || (metodo !== 'GET' && rota !== '/auth/login')) {
+        throw new ErroVisivel(metodo === 'GET' || rota === '/auth/login'
           ? 'O sistema demorou para responder. Tente carregar novamente.'
           : 'Não recebemos a confirmação. Confira se a alteração foi salva antes de tentar novamente.');
       }

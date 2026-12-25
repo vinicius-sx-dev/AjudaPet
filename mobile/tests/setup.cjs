@@ -18,3 +18,14 @@ afterEach(() => {
 });
 
 process.env.EXPO_PUBLIC_API_URL = 'http://fixture';
+
+// Fontes carregadas e tocador nativo simulado. Cada teste decide se o vídeo existe no aparelho.
+jest.mock('expo-font', () => ({ ...jest.requireActual('expo-font'), useFonts: () => [true, null] }));
+jest.mock('expo-video', () => ({
+  useVideoPlayer: jest.fn((arquivo, preparar) => {
+    const player = { play: jest.fn(), addListener: jest.fn(() => ({ remove: jest.fn() })) };
+    preparar(player);
+    return player;
+  }),
+  VideoView: jest.fn(props => require('react').createElement('VideoView', props))
+}));

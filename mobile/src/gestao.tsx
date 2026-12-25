@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
-import { SeletorDia } from './agenda';
-import { Botao, Campo, Erro, Estado, Texto, cores, estilo, useDados, useEnvio, type Recurso } from './ui';
+import { Botao, Campo, Erro, Estado, Grupo, Item, Medida, Texto, cores, estilo, fontes, useDados, useEnvio, type Recurso } from './ui';
 import { mensagemDaFalha } from './erros';
 import { contar, dataHora, dataISO, reais, local, somarDias } from './formatos';
 import type { BalancoSemanal, Contexto, Fechamento, Pagina, Paginas, PreviaFechamento, PropsTela, ResumoPeriodo } from './tipos';
@@ -23,51 +22,68 @@ export function Paginacao({ recurso, pagina, mudarPagina }: PropsPaginacao) {
 
 export function Gestao({ app }: PropsTela) {
   const recurso = useDados<PreviaFechamento>(app.requisitar, '/gestao/fechamentos/' + hoje() + '/previa', app.versao);
+  const hojeResumo = recurso.dados?.resumo;
   return <ScrollView contentContainerStyle={estilo.pagina}>
     <Estado recurso={recurso}>
-      {recurso.dados && <View style={estilo.painel}>
-        <Text style={estilo.subtitulo}>Hoje · {exibirDia(recurso.dados.dataLocal)}</Text>
-        <Texto>{contar(recurso.dados.resumo.entregas, 'entrega', 'entregas')} · {recurso.dados.resumo.pendentes.length} aguardando devolução</Texto>
-        <Texto>Faturado {reais(recurso.dados.resumo.faturado)}</Texto>
+      {hojeResumo && <View style={[estilo.painel, { backgroundColor: cores.tinta, borderColor: cores.tinta }]}>
+        <Text accessibilityRole="header" style={[estilo.subtitulo, { color: cores.cartao }]}>Hoje na loja</Text>
+        <View style={{ flexDirection: 'row', gap: 12 }}>
+          {([[reais(hojeResumo.faturado), 'faturado'], [reais(hojeResumo.caixa.liquido), 'em caixa']]).map(([valor, rotulo]) =>
+            <View key={rotulo} accessible style={{ flex: 1 }}>
+              <Text style={{ color: cores.cartao, fontFamily: fontes.titulo, fontSize: 27 }} adjustsFontSizeToFit numberOfLines={1}>{valor}</Text>
+              <Text style={{ color: cores.marcaBorda, fontSize: 15 }}>{rotulo}</Text>
+            </View>)}
+        </View>
+        <Text style={{ color: cores.cartao, fontSize: 16, lineHeight: 23 }}>{contar(hojeResumo.entregas, 'pet entregue', 'pets entregues')}, {
+          hojeResumo.pendentes.length ? contar(hojeResumo.pendentes.length, 'ainda na loja', 'ainda na loja') : 'nenhum na loja'}</Text>
       </View>}
     </Estado>
-    <Botao titulo="Inadimplência" tipo="leve" onPress={() => app.abrir('inadimplencia', 'Inadimplência')} />
-    <Botao titulo="Notificações de atraso" tipo="leve" onPress={() => app.abrir('notificacoes', 'Notificações de atraso')} />
-    <Botao titulo="Balanço semanal" onPress={() => app.abrir('balanco', 'Balanço semanal')} />
-    <Botao titulo="Fechamentos diários" tipo="leve" onPress={() => app.abrir('fechamentos', 'Fechamentos diários')} />
-    <Botao titulo="Ranking" tipo="leve" onPress={() => app.abrir('ranking', 'Ranking')} />
-    <Botao titulo="Horários fixos" tipo="leve" onPress={() => app.abrir('recorrencias', 'Horários fixos')} />
+    <Grupo titulo="Dinheiro">
+      <Item icone="gestao" titulo="Balanço semanal" descricao="Faturado e caixa, dia a dia" onPress={() => app.abrir('balanco', 'Balanço semanal')} />
+      <Item icone="fechamento" titulo="Fechamentos diários" descricao="Revisões salvas de cada dia" onPress={() => app.abrir('fechamentos', 'Fechamentos diários')} />
+      <Item icone="atraso" titulo="Inadimplência" descricao="Quem está devendo e há quanto tempo" onPress={() => app.abrir('inadimplencia', 'Inadimplência')} />
+      <Item icone="sino" titulo="Notificações de atraso" onPress={() => app.abrir('notificacoes', 'Notificações de atraso')} />
+    </Grupo>
+    <Grupo titulo="Clientes e agenda">
+      <Item icone="posicao" titulo="Ranking" descricao="Visitas, serviços e pontualidade" onPress={() => app.abrir('ranking', 'Ranking')} />
+      <Item icone="repetir" titulo="Horários fixos" descricao="Visitas que se repetem toda semana" onPress={() => app.abrir('recorrencias', 'Horários fixos')} />
+    </Grupo>
   </ScrollView>;
 }
 
 function Indicadores({ resumo }: { resumo: ResumoPeriodo }) {
   return <>
     <View style={estilo.painel}>
-      <Text style={estilo.subtitulo}>Serviços entregues</Text>
-      <Texto>Faturado {reais(resumo.faturado)}</Texto>
-      <Texto>{contar(resumo.entregas, 'entrega', 'entregas')} · {contar(resumo.pets, 'pet', 'pets')} · {contar(resumo.clientes, 'cliente', 'clientes')}</Texto>
-      <Texto>Ticket médio {resumo.ticketMedio === null ? 'indisponível' : reais(resumo.ticketMedio)}</Texto>
-      <Texto suave>Previsão da agenda · {resumo.previstos} visitas · {reais(resumo.previsao)}</Texto>
+      <Text accessibilityRole="header" style={estilo.subtitulo}>Serviços entregues</Text>
+      <Medida forte rotulo="Faturado" valor={reais(resumo.faturado)} />
+      <Texto suave>{contar(resumo.entregas, 'entrega', 'entregas')}, {contar(resumo.pets, 'pet', 'pets')}, {contar(resumo.clientes, 'cliente', 'clientes')}</Texto>
+      <Medida rotulo="Ticket médio" valor={resumo.ticketMedio === null ? 'indisponível' : reais(resumo.ticketMedio)} />
+      <Medida rotulo={'Previsto na agenda, ' + contar(resumo.previstos, 'visita', 'visitas')} valor={reais(resumo.previsao)} />
       {resumo.servicos.map(s => <View key={s.id}>
-        <Texto>{s.nome} · {s.quantidade}</Texto>
-        {s.variantes.some(nome => nome !== s.nome) && <Texto suave>Registros históricos · {s.variantes.join(', ')}</Texto>}
+        <Medida rotulo={s.nome} valor={String(s.quantidade)} />
+        {s.variantes.some(nome => nome !== s.nome) && <Texto suave>Também registrado como {s.variantes.join(', ')}</Texto>}
       </View>)}
     </View>
     <View style={estilo.painel}>
-      <Text style={estilo.subtitulo}>Caixa de serviços — recebimentos registrados</Text>
-      <Texto>Entradas líquidas {reais(resumo.caixa.liquido)}</Texto>
-      <Texto>Recebimentos brutos {reais(resumo.caixa.bruto)}</Texto>
-      <Texto>Correções de registro {reais(resumo.caixa.correcaoLiquida)}</Texto>
-      <Texto>Pagamentos novos atribuídos a dívidas antigas {reais(resumo.pagamentosNovosAntigos)}</Texto>
-      <Texto>Efeito de correções nas dívidas antigas {reais(resumo.realocacaoAntigas)}</Texto>
+      <Text accessibilityRole="header" style={estilo.subtitulo}>Dinheiro que entrou</Text>
+      <Medida forte rotulo="Entrada líquida" valor={reais(resumo.caixa.liquido)} />
+      <Medida rotulo="Recebimentos" valor={reais(resumo.caixa.bruto)} />
+      <Medida rotulo="Correções de registro" valor={reais(resumo.caixa.correcaoLiquida)} />
+      <Medida rotulo="Recebido de dívidas antigas" valor={reais(resumo.pagamentosNovosAntigos)} />
+      <Medida rotulo="Correções em dívidas antigas" valor={reais(resumo.realocacaoAntigas)} />
     </View>
     <View style={estilo.painel}>
-      <Text style={estilo.subtitulo}>Contas a receber</Text>
-      <Texto>Serviços do período · pagos {reais(resumo.coorte.pagamentos)} · compensados {reais(resumo.coorte.compensacoes)}</Texto>
-      <Texto>Em aberto no período {reais(resumo.coorte.saldo)}</Texto>
-      <Texto>Saldo geral ao corte {reais(resumo.contas.saldoGeral)}</Texto>
-      <Texto suave>Saldo inicial {reais(resumo.contas.saldoInicial)} · Novas dívidas {reais(resumo.contas.novasDividas)}</Texto>
-      <Texto suave>Ajustes {reais(resumo.contas.ajustes)} · Pagamentos líquidos {reais(resumo.contas.pagamentosLiquidos)} · Compensações líquidas {reais(resumo.contas.compensacoesLiquidas)}</Texto>
+      <Text accessibilityRole="header" style={estilo.subtitulo}>A receber</Text>
+      <Medida forte rotulo="Total em aberto" valor={reais(resumo.contas.saldoGeral)} />
+      <Medida rotulo="Deste período, em aberto" valor={reais(resumo.coorte.saldo)} />
+      <Medida rotulo="Deste período, já pago" valor={reais(resumo.coorte.pagamentos)} />
+      <Medida rotulo="Deste período, compensado" valor={reais(resumo.coorte.compensacoes)} />
+      <View style={{ height: 1, backgroundColor: cores.borda }} />
+      <Medida rotulo="Saldo inicial" valor={reais(resumo.contas.saldoInicial)} />
+      <Medida rotulo="Novas dívidas" valor={reais(resumo.contas.novasDividas)} />
+      <Medida rotulo="Ajustes" valor={reais(resumo.contas.ajustes)} />
+      <Medida rotulo="Pagamentos líquidos" valor={reais(resumo.contas.pagamentosLiquidos)} />
+      <Medida rotulo="Compensações líquidas" valor={reais(resumo.contas.compensacoesLiquidas)} />
     </View>
   </>;
 }
@@ -100,17 +116,17 @@ export function Balanco({ app }: PropsTela) {
   const escala = Math.max(1, ...(dados?.serie ?? []).flatMap(item => [Math.abs(Number(item.caixa.liquido)), Math.abs(Number(item.faturado))]));
   const escolher = (data: string) => { selecionar(null); if (data <= hoje()) mudarDia(data); };
   return <>
-    <View style={estilo.linha}>
-      <Botao titulo="Semana anterior" tipo="leve" onPress={() => escolher(somarDias(dia, -7))} />
-      <Botao titulo="Semana atual" tipo="leve" onPress={() => escolher(hoje())} />
-      <Botao titulo="Próxima semana" tipo="leve" disabled={!dados || somarDias(dados.inicio, 7) > hoje()}
+    <View style={[estilo.linha, { flexWrap: 'nowrap', gap: 4 }]}>
+      <Botao titulo="Semana anterior" soIcone icone="voltar" tipo="discreto" onPress={() => escolher(somarDias(dia, -7))} />
+      <Text accessibilityRole="header" style={[estilo.subtitulo, { flex: 1, textAlign: 'center' }]}>
+        {dados ? exibirDia(dados.inicio).slice(0, 5) + ' a ' + exibirDia(dados.fim) : 'Semana'}</Text>
+      <Botao titulo="Próxima semana" soIcone icone="avancar" tipo="discreto" disabled={!dados || somarDias(dados.inicio, 7) > hoje()}
         onPress={() => dados && escolher(somarDias(dados.inicio, 7))} />
     </View>
-    <SeletorDia dia={dia} mudarDia={escolher} />
+    {dados && somarDias(dados.inicio, 7) <= hoje() && <Botao titulo="Voltar para a semana atual" tipo="leve" onPress={() => escolher(hoje())} />}
     <Estado recurso={recurso}>
       {dados && <>
-        <Text style={estilo.subtitulo}>{exibirDia(dados.inicio)} a {exibirDia(dados.fim)}</Text>
-        {dados.parcial && <Texto suave>Semana parcial · até {dataHora(dados.corte)}</Texto>}
+        {dados.parcial && <Texto suave>Semana em andamento, até {dataHora(dados.corte)}</Texto>}
         <Indicadores resumo={dados.resumo} />
         <View style={estilo.painel}>
           <Text style={estilo.subtitulo}>{dados.comparacao.base}</Text>

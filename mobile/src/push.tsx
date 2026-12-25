@@ -5,7 +5,7 @@ import { randomUUID } from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import { ErroVisivel } from './erros';
 import type { PropsTela, Requisitar } from './tipos';
-import { Botao, Erro, Texto, useDados, useEnvio } from './ui';
+import { Erro, Item, useDados, useEnvio } from './ui';
 
 interface Registro { instalacao: string; id: number; ativo: boolean }
 
@@ -69,9 +69,9 @@ export function PreferenciaPush({ app }: PropsTela) {
   const envio = useEnvio(app.requisitar);
   useEffect(() => { dadosLocais().then(dados => definirAtivo(Boolean(dados?.ativo))).catch(() => {}); }, []);
   return <>
-    <Texto suave>{ativo ? 'Avisos no aparelho ativados' : 'Avisos no aparelho desativados'}</Texto>
     <Erro mensagem={envio.erro} />
-    <Botao titulo={ativo ? 'Desativar avisos no aparelho' : 'Ativar avisos no aparelho'} tipo="leve"
+    <Item icone="sino" titulo="Avisos de atraso" ligado={ativo}
+      descricao={!projeto || !status.dados?.habilitado ? 'Ainda não disponíveis neste aparelho' : 'Uma notificação quando houver pagamento em atraso'}
       disabled={envio.ocupado || (!ativo && (!projeto || !status.dados?.habilitado))}
       onPress={() => envio.executar(async () => {
         if (ativo) await desativarPush(app.requisitar);

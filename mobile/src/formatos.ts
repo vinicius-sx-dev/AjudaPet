@@ -51,6 +51,12 @@ function reais(valor: string): string {
 }
 
 const dataBR = (dia: string): string => dia.split('-').reverse().join('/');
+const digitos = (valor: string, limite: number): string => valor.replace(/\D/g, '').slice(0, limite);
+// Quem digita só os números não precisa procurar a barra ou os dois-pontos no teclado.
+const mascaraData = (valor: string): string => digitos(valor, 8).replace(/^(\d{2})(\d)/, '$1/$2').replace(/^(\d{2}\/\d{2})(\d)/, '$1/$2');
+const mascaraHora = (valor: string): string => digitos(valor, 4).replace(/^(\d{2})(\d)/, '$1:$2');
+const valorEditavel = (valor: string): string => valor.replace('.', ',');
+
 // Entrada de data aceita DD/MM/AAAA ou AAAA-MM-DD e segue para a API sempre como AAAA-MM-DD.
 function dataISO(valor: string, campo?: string): string {
   const texto = valor.trim().replace(/^(\d{2})\/(\d{2})\/(\d{4})$/, '$3-$2-$1');
@@ -79,7 +85,9 @@ function faixaHoraria(inicio: string, fim: string, dia: string): string {
     const [data = '', hora = ''] = local(valor).split(' ');
     return data === dia ? hora : dataBR(data).slice(0, 5) + ' ' + hora;
   };
-  return mostrar(inicio) + ' – ' + mostrar(fim);
+  const de = mostrar(inicio);
+  const ate = local(fim) === somarDias(dia, 1) + ' 00:00' ? '24:00' : mostrar(fim);
+  return de === '00:00' && ate === '24:00' ? 'Dia inteiro' : de + ' – ' + ate;
 }
 
 const semana = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -101,4 +109,4 @@ function situacao(item: { statusOperacional: Status; modalidadeRetirada: Modalid
   return item.modalidadeDevolucao === 'PETSHOP' ? 'Devolvido' : 'Entregue';
 }
 
-export { local, instante, dinheiro, centavos, decimal, reais, dataBR, dataISO, somarDias, entradaLocal, dataHora, faixaHoraria, diaSemana, contar, whatsapp, situacao };
+export { local, instante, dinheiro, centavos, decimal, reais, dataBR, dataISO, somarDias, mascaraData, mascaraHora, valorEditavel, entradaLocal, dataHora, faixaHoraria, diaSemana, contar, whatsapp, situacao };

@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
-import { Botao, Campo, Erro, Estado, Texto, cores, estilo, useAtraso, useDados } from './ui';
+import { Botao, Campo, Erro, Estado, Grupo, Item, Texto, cores, estilo, useAtraso, useDados } from './ui';
 import { mensagemDaFalha } from './erros';
-import { reais, centavos, dataHora, dataISO } from './formatos';
+import { RostoPet } from './marca';
+import { reais, centavos, contar, dataHora, dataISO } from './formatos';
 import type {
   Ajuste, AnimalComTutor, ClienteLista, ClientePerfil, Contexto, Divida, Extrato, HistoricoVisitas, Paginas, PreviaCobranca, PropsTela, Saldos, Servico,
   TipoMovimentacao
@@ -13,10 +14,18 @@ const rotulos: Record<TipoMovimentacao | Divida['statusPagamento'], string> = {
   QUITADO: 'Quitado', PENDENTE: 'Pendente', PARCIALMENTE_QUITADO: 'Parcialmente quitado'
 };
 
+function SaldoLateral({ saldo }: { saldo: string }) {
+  const devendo = centavos(saldo) > 0n;
+  return <View style={{ alignItems: 'flex-end' }}>
+    <Text style={[estilo.horario, { color: devendo ? cores.ambar : cores.verde }]}>{devendo ? reais(saldo) : 'Em dia'}</Text>
+    {devendo && <Texto suave>em aberto</Texto>}
+  </View>;
+}
+
 function Saldo({ cliente }: { cliente: Saldos }) {
   return <>
     <Text style={[estilo.horario, { color: centavos(cliente.saldo) > 0n ? cores.ambar : cores.verde }]}>
-      Saldo devedor: {reais(cliente.saldo)}
+      {centavos(cliente.saldo) > 0n ? reais(cliente.saldo) + ' em aberto' : 'Pagamentos em dia'}
     </Text>
     <Texto suave>{centavos(cliente.saldoNaoCobrado) > 0n
       ? reais(cliente.saldoNaoCobrado) + ' ainda não cobrado'
@@ -47,20 +56,23 @@ export function Clientes({ app }: PropsTela) {
   const [busca, definirBusca] = useState('');
   const recurso = useDados<ClienteLista[]>(app.requisitar, '/clientes?busca=' + encodeURIComponent(useAtraso(busca)), app.versao);
   return <ScrollView contentContainerStyle={estilo.pagina} keyboardShouldPersistTaps="handled">
-    <View style={estilo.linha}>
-      <Botao titulo="Lista" selecionado />
-      <Botao titulo="Ranking" tipo="leve" onPress={() => app.abrir('ranking', 'Ranking de clientes')} />
-    </View>
     <Campo rotulo="Buscar por cliente ou animal" value={busca} onChangeText={definirBusca} />
-    <Botao titulo="Novo cliente" onPress={() => app.abrir('cadastro', 'Novo cliente', { tipo: 'cliente' })} />
+    <View style={estilo.linha}>
+      <Botao titulo="Novo cliente" icone="mais" onPress={() => app.abrir('cadastro', 'Novo cliente', { tipo: 'cliente' })} />
+      <Botao titulo="Ranking" icone="posicao" tipo="leve" onPress={() => app.abrir('ranking', 'Ranking de clientes')} />
+    </View>
     <Estado recurso={recurso} vazio={recurso.dados?.length === 0 && 'Nenhum cliente encontrado.'}>
       {recurso.dados?.map(cliente => <View key={cliente.id} style={estilo.painel}>
-        <Text style={estilo.subtitulo}>{cliente.nome}</Text>
-        <Texto>{cliente._count.animais} {cliente._count.animais === 1 ? 'animal' : 'animais'}</Texto>
-        <Saldo cliente={cliente} />
+        <View style={{ flexDirection: 'row', gap: 12, justifyContent: 'space-between' }}>
+          <View style={{ flex: 1 }}>
+            <Text style={estilo.subtitulo}>{cliente.nome}</Text>
+            <Texto suave>{contar(cliente._count.animais, 'animal', 'animais')}</Texto>
+          </View>
+          <SaldoLateral saldo={cliente.saldo} />
+        </View>
         <View style={estilo.linha}>
-          <Botao titulo="Abrir perfil" tipo="leve" onPress={() => app.abrir('perfil', cliente.nome, { id: cliente.id })} />
-          <Cobrar app={app} cliente={cliente} />
+          <Botao titulo="Abrir perfil" rotulo={'Abrir perfil de ' + cliente.nome} tipo="leve" onPress={() => app.abrir('perfil', cliente.nome, { id: cliente.id })} />
+          {centavos(cliente.saldo) > 0n && <Cobrar app={app} cliente={cliente} />}
         </View>
       </View>)}
     </Estado>
@@ -180,8 +192,8 @@ export function Perfil({ app, id }: PropsTela & Paginas['perfil']) {
   const cliente = recurso.dados;
   return <Estado recurso={recurso}>{cliente && <>
     <View style={estilo.painel}>
-      <Texto>WhatsApp: +{cliente.telefone}</Texto>
-      <Texto>Endereço: {cliente.endereco}</Texto>
+      <Texto>{cliente.endereco}</Texto>
+      <Texto suave>WhatsApp +{cliente.telefone}</Texto>
       {cliente.observacoes && <Texto suave>{cliente.observacoes}</Texto>}
       <Saldo cliente={cliente} />
       <View style={estilo.linha}>
@@ -191,11 +203,10 @@ export function Perfil({ app, id }: PropsTela & Paginas['perfil']) {
     </View>
     <Text style={estilo.subtitulo}>Animais</Text>
     {!cliente.animais.length && <Texto suave>Nenhum animal cadastrado.</Texto>}
-    {cliente.animais.map(animal => <View key={animal.id} style={estilo.painel}>
-      <Texto>{animal.nome} · {animal.porte}</Texto>
-      <Botao titulo="Detalhes e visitas" tipo="leve" onPress={() => app.abrir('animal', animal.nome, { id: animal.id })} />
-    </View>)}
-    <Botao titulo="Cadastrar animal" tipo="leve" onPress={() => app.abrir('cadastro', 'Cadastrar animal', { tipo: 'animal', clienteId: id })} />
+    {!!cliente.animais.length && <Grupo>{cliente.animais.map(animal => <Item key={animal.id} titulo={animal.nome}
+      descricao={[animal.porte, animal.raca].filter(Boolean).join(', ')} figura={<RostoPet especie={animal.especie} tamanho={44} />}
+      onPress={() => app.abrir('animal', animal.nome, { id: animal.id })} />)}</Grupo>}
+    <Botao titulo="Cadastrar animal" icone="mais" tipo="leve" onPress={() => app.abrir('cadastro', 'Cadastrar animal', { tipo: 'animal', clienteId: id })} />
     <Botao titulo="Histórico do cliente" tipo="leve" onPress={() => app.abrir('historico', 'Histórico do cliente', { rota: rota + '/historico' })} />
     <Financeiro app={app} clienteId={id} />
   </>}</Estado>;
@@ -206,9 +217,14 @@ export function Animal({ app, id }: PropsTela & Paginas['animal']) {
   const recurso = useDados<AnimalComTutor>(app.requisitar, rota, app.versao);
   const animal = recurso.dados;
   return <Estado recurso={recurso}>{animal && <>
-    <Texto>Proprietário: {animal.cliente.nome}</Texto>
-    <Texto>Porte: {animal.porte}</Texto>
-    {animal.raca && <Texto>Raça: {animal.raca}</Texto>}
+    <View style={{ flexDirection: 'row', gap: 16, alignItems: 'center' }}>
+      <RostoPet especie={animal.especie} tamanho={92} />
+      <View style={{ flex: 1 }}>
+        <Texto>Tutor: {animal.cliente.nome}</Texto>
+        <Texto>Porte: {animal.porte}</Texto>
+        {animal.raca && <Texto>Raça: {animal.raca}</Texto>}
+      </View>
+    </View>
     {animal.observacoes && <Texto suave>{animal.observacoes}</Texto>}
     <Botao titulo="Editar animal" tipo="leve" onPress={() => app.abrir('cadastro', 'Editar animal', { tipo: 'animal', inicial: animal })} />
     <Text style={estilo.subtitulo}>Visitas concluídas</Text>

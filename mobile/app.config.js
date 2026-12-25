@@ -10,7 +10,7 @@ module.exports = ({ config }) => {
       ...(android && { config: { googleMaps: { apiKey: android } } }),
       ...(process.env.GOOGLE_SERVICES_JSON && { googleServicesFile: process.env.GOOGLE_SERVICES_JSON }) },
     ios: { ...config.ios, ...(ios && { config: { googleMapsApiKey: ios } }) },
-    extra: { ...config.extra, navegacao: { android: Boolean(android), ios: Boolean(ios) },
+    extra: { ...config.extra, navegacao: { android: Boolean(android), ios: Boolean(ios) }, push: Boolean(push),
       ...(push && { eas: { projectId: push } }) }
   };
 };

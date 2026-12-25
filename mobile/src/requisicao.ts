@@ -2,7 +2,7 @@ import { ErroVisivel, erroHttp, type RespostaErro } from './erros';
 import type { Opcoes } from './tipos';
 
 async function requisicao<T>(base: string | undefined, rota: string,
-  { token, metodo = 'GET', dados, chave, expirar, signal, timeout = 20000 }: Opcoes = {}): Promise<T> {
+  { token, metodo = 'GET', dados, chave, expirar, signal, timeout = 20000, aoRepetir }: Opcoes = {}): Promise<T> {
   if (signal?.aborted) throw new ErroVisivel('Solicitação cancelada.');
   if (!base) throw new ErroVisivel('O sistema está indisponível neste aparelho. Fale com o suporte.');
   const controle = new AbortController();
@@ -41,6 +41,7 @@ async function requisicao<T>(base: string | undefined, rota: string,
         ? 'Não foi possível carregar os dados. Tente novamente.'
         : 'Não recebemos a confirmação. Confira se a alteração foi salva antes de tentar novamente.');
     }
+    if (resposta.headers?.get('Idempotency-Replayed') === 'true') aoRepetir?.();
     return conteudo.dados as T;
   } finally {
     clearTimeout(temporizador);

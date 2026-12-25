@@ -198,6 +198,7 @@ export interface Paginas {
   historico: { rota: string };
   perfil: { id: number };
   servico: { servico?: Servico };
+  cobranca: { clienteId: number; nome: string };
   cadastro: PropsCadastro;
 }
 export type PropsCadastro =
@@ -209,7 +210,7 @@ export type Abrir = <T extends keyof Paginas>(tipo: T, titulo: string, ...props:
 
 export interface Contexto {
   requisitar: Requisitar; versao: number; atualizar: () => void; abrir: Abrir; voltar: () => void; concluir: () => void;
-  rascunho: Rascunho | null; cobrando: boolean; cobrar: (clienteId: number, nome: string) => Promise<void>;
+  rascunho: Rascunho | null; cobrando: boolean; cobrar: (previa: PreviaCobranca, nome: string) => Promise<void>;
   atualizarRota: (registro: RegistroRota) => void; recarregarRota: (signal?: AbortSignal) => Promise<void>;
   rotaEmAndamento: boolean; rotaPendenteConsulta: boolean; erroRota: string;
   abrirMapa: () => void; iniciarMapa: (rota: RotaEmUso) => void; verOperacional?: (dia: string) => void;

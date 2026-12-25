@@ -108,8 +108,8 @@ function useOrientacao(props: PropsNavegacao) {
       setOnLocationChanged(ponto => {
         if (Number.isFinite(ponto.lat) && Number.isFinite(ponto.lng)) concluir(null, ponto);
       });
-      // @ts-expect-error O SDK devolve void aqui. Defeito herdado, corrigido no commit seguinte.
-      controller.startUpdatingLocation().catch(concluir);
+      // Não devolve Promise. A posição chega pelo listener e a falta dela cai no prazo acima.
+      controller.startUpdatingLocation();
     });
   }
 
@@ -348,8 +348,7 @@ export function PreviaMapa({ rota }: { rota: PreviaRota }) {
     const destinos: Destino[] = [...rota.paradas.map((item, i) => ({ ...item, ordem: i + 1 })),
       { id: null, ponto: rota.destino, nome: rota.retorno }];
     void (async () => {
-      // @ts-expect-error O SDK usa color e width. Defeito herdado, corrigido no commit seguinte.
-      await mapa.addPolyline({ id: 'previa', points: mapaGeral.pontos, strokeColor: '#b81f60', strokeWidth: 5 });
+      await mapa.addPolyline({ id: 'previa', points: mapaGeral.pontos, color: '#b81f60', width: 5 });
       for (const marker of marcadoresRota('previa', destinos)) {
         if (cancelado) break;
         await mapa.addMarker(marker);

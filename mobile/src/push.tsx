@@ -10,7 +10,8 @@ import { Botao, Erro, Texto, useDados, useEnvio } from './ui';
 interface Registro { instalacao: string; id: number; ativo: boolean }
 
 const chave = 'ajudapet.push';
-const projeto: string | undefined = Constants.expoConfig?.extra?.eas?.projectId;
+// O projectId do EAS também existe em builds sem FCM/APNs. Só o indicador push habilita o módulo nativo.
+const projeto: string | undefined = Constants.expoConfig?.extra?.push ? Constants.expoConfig.extra.eas?.projectId : undefined;
 const notificacoes = () => require('expo-notifications') as typeof import('expo-notifications');
 
 async function dadosLocais(): Promise<Registro | null> {

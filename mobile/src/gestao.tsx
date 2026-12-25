@@ -2,16 +2,12 @@ import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { SeletorDia } from './agenda';
 import { Botao, Campo, Erro, Estado, Texto, cores, estilo, useDados, useEnvio, type Recurso } from './ui';
-import { dataHora, reais, local } from './formatos';
+import { mensagemDaFalha } from './erros';
+import { dataHora, dataISO, reais, local, somarDias } from './formatos';
 import type { BalancoSemanal, Contexto, Fechamento, Pagina, Paginas, PreviaFechamento, PropsTela, ResumoPeriodo } from './tipos';
 
 const hoje = () => local().slice(0, 10);
 const exibirDia = (data: string): string => data.split('-').reverse().join('/');
-function deslocar(data: string, dias: number): string {
-  const d = new Date(data + 'T12:00:00Z');
-  d.setUTCDate(d.getUTCDate() + dias);
-  return d.toISOString().slice(0, 10);
-}
 
 interface PropsPaginacao { recurso: Recurso<Pagina<unknown>>; pagina: number; mudarPagina: (pagina: number) => void }
 
@@ -105,10 +101,10 @@ export function Balanco({ app }: PropsTela) {
   const escolher = (data: string) => { selecionar(null); if (data <= hoje()) mudarDia(data); };
   return <>
     <View style={estilo.linha}>
-      <Botao titulo="Semana anterior" tipo="leve" onPress={() => escolher(deslocar(dia, -7))} />
+      <Botao titulo="Semana anterior" tipo="leve" onPress={() => escolher(somarDias(dia, -7))} />
       <Botao titulo="Semana atual" tipo="leve" onPress={() => escolher(hoje())} />
-      <Botao titulo="Próxima semana" tipo="leve" disabled={!dados || deslocar(dados.inicio, 7) > hoje()}
-        onPress={() => dados && escolher(deslocar(dados.inicio, 7))} />
+      <Botao titulo="Próxima semana" tipo="leve" disabled={!dados || somarDias(dados.inicio, 7) > hoje()}
+        onPress={() => dados && escolher(somarDias(dados.inicio, 7))} />
     </View>
     <SeletorDia dia={dia} mudarDia={escolher} />
     <Estado recurso={recurso}>
@@ -194,6 +190,7 @@ export function Fechamentos({ app, dia }: PropsTela & Paginas['fechamentos']) {
   const [inicio, mudarInicio] = useState('');
   const [fim, mudarFim] = useState('');
   const [filtro, definirFiltro] = useState('');
+  const [erro, definirErro] = useState('');
   const [revisao, selecionar] = useState<Fechamento | null>(null);
   const recurso = useDados<Pagina<Fechamento>>(app.requisitar, '/gestao/fechamentos' + (dia ? '/' + dia : '') + '?pagina=' + pagina + filtro, app.versao);
   if (revisao) return <>
@@ -203,12 +200,18 @@ export function Fechamentos({ app, dia }: PropsTela & Paginas['fechamentos']) {
   </>;
   return <>
     {!dia && <>
-      <Campo rotulo="Data inicial (AAAA-MM-DD)" value={inicio} onChangeText={mudarInicio} />
-      <Campo rotulo="Data final (AAAA-MM-DD)" value={fim} onChangeText={mudarFim} />
+      <Campo rotulo="Data inicial (DD/MM/AAAA)" value={inicio} onChangeText={mudarInicio} />
+      <Campo rotulo="Data final (DD/MM/AAAA)" value={fim} onChangeText={mudarFim} />
       <Botao titulo="Filtrar fechamentos" tipo="leve" onPress={() => {
         mudarPagina(1);
-        definirFiltro((inicio ? '&inicio=' + encodeURIComponent(inicio) : '') + (fim ? '&fim=' + encodeURIComponent(fim) : ''));
+        try {
+          definirFiltro((inicio.trim() ? '&inicio=' + dataISO(inicio) : '') + (fim.trim() ? '&fim=' + dataISO(fim) : ''));
+          definirErro('');
+        } catch (falha) {
+          definirErro(mensagemDaFalha(falha));
+        }
       }} />
+      <Erro mensagem={erro} />
     </>}
     <Estado recurso={recurso} vazio={recurso.dados?.total === 0 && 'Nenhum fechamento registrado.'}>
       {recurso.dados?.itens.map(item => <Botao key={item.id} tipo="leve"

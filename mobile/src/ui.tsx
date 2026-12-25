@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import {
-  ActivityIndicator, Animated, Pressable, StyleSheet, Text, TextInput, View, type GestureResponderEvent, type TextInputProps
+  ActivityIndicator, Alert, Animated, Pressable, StyleSheet, Text, TextInput, View, type GestureResponderEvent, type TextInputProps
 } from 'react-native';
 import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
@@ -72,19 +72,24 @@ export function Erro({ mensagem }: { mensagem?: string | false }) {
   return mensagem ? <Text accessibilityRole="alert" style={estilo.erro}>{mensagem}</Text> : null;
 }
 
-interface EstadoRecurso { carregando?: boolean; erro?: string; recarregar?: () => void }
+interface EstadoRecurso { carregando?: boolean; erro?: string; erroAtualizacao?: string; recarregar?: () => void }
 
 export function Estado({ recurso, vazio, children }: { recurso: EstadoRecurso; vazio?: string | false; children?: ReactNode }) {
   if (recurso.carregando) return <ActivityIndicator accessibilityLabel="Carregando" color={cores.marca} />;
   if (recurso.erro) return <View style={{ gap: 8 }}><Erro mensagem={recurso.erro} /><Botao titulo="Tentar novamente" onPress={recurso.recarregar} /></View>;
-  if (vazio) return <Texto suave>{vazio}</Texto>;
-  return children;
+  return <>
+    {recurso.erroAtualizacao && <>
+      <Erro mensagem={'Estes dados podem estar desatualizados. ' + recurso.erroAtualizacao} />
+      <Botao titulo="Atualizar agora" tipo="leve" onPress={recurso.recarregar} />
+    </>}
+    {vazio ? <Texto suave>{vazio}</Texto> : children}
+  </>;
 }
 
 type Cache = Map<string, { valor: unknown; tamanho: number }>;
 interface Resposta<T> { cache: Cache; rota: string; valor?: T; erro?: string }
 export interface Recurso<T> extends EstadoRecurso {
-  dados: T | undefined; erroAtualizacao?: string; conciliar: () => Promise<void>; recarregar: () => void;
+  dados: T | undefined; conciliar: () => Promise<void>; recarregar: () => void;
 }
 
 const caches = new WeakMap<Requisitar, Cache>();
@@ -152,6 +157,33 @@ export function useDados<T>(requisitar: Requisitar, rota: string | null, versao:
     conciliar, recarregar: () => setRepetir(atual => atual + 1) };
 }
 
+// Espera o texto parar de mudar antes de consultar a API.
+export function useAtraso(valor: string, ms = 300): string {
+  const [estavel, definir] = useState(valor);
+  useEffect(() => {
+    const timer = setTimeout(() => definir(valor), ms);
+    return () => clearTimeout(timer);
+  }, [valor, ms]);
+  return estavel;
+}
+
+// Uma chave guardada só vale para a mesma tentativa. Sem prazo, um pagamento igual feito dias depois
+// reaproveitaria a chave de um envio sem resposta e a API devolveria o registro antigo, sem lançar o novo.
+const validadeChave = 15 * 60 * 1000;
+async function chavePendente(registro: string): Promise<string> {
+  try {
+    const { chave, em } = JSON.parse(await SecureStore.getItemAsync(registro) ?? '{}') as { chave?: string; em?: number };
+    if (chave && em !== undefined && Date.now() - em < validadeChave) return chave;
+  } catch {
+    // Formato de versões anteriores, sem horário. Não dá para saber se ainda vale.
+  }
+  const chave = randomUUID();
+  await SecureStore.setItemAsync(registro, JSON.stringify({ chave, em: Date.now() }));
+  return chave;
+}
+const recusaDefinitiva = (erro: unknown): boolean =>
+  erro instanceof ErroVisivel && erro.status !== undefined && erro.status >= 400 && erro.status < 500;
+
 export function useEnvio(requisitar: Requisitar) {
   const [ocupado, setOcupado] = useState(false);
   const [falha, setFalha] = useState<unknown>(null);
@@ -171,13 +203,17 @@ export function useEnvio(requisitar: Requisitar) {
       if (idempotente) {
         const assinatura = JSON.stringify([rota, metodo, dados]);
         registro = 'ajudapet.operacao.' + await digestStringAsync(CryptoDigestAlgorithm.SHA256, assinatura);
-        chave = await SecureStore.getItemAsync(registro) ?? undefined;
-        if (!chave) {
-          chave = randomUUID();
-          await SecureStore.setItemAsync(registro, chave);
-        }
+        chave = await chavePendente(registro);
       }
-      const resultado = await requisitar<T>(rota, { ...opcoes, metodo, dados, chave, signal });
+      const aoRepetir = () => Alert.alert('Este envio já estava registrado',
+        'O sistema já tinha recebido esta operação e nada foi lançado em dobro. Se for uma nova, igual à anterior, envie outra vez.');
+      let resultado: T;
+      try {
+        resultado = await requisitar<T>(rota, { ...opcoes, metodo, dados, chave, signal, ...(chave && { aoRepetir }) });
+      } catch (erro) {
+        if (registro && recusaDefinitiva(erro)) await SecureStore.deleteItemAsync(registro);
+        throw erro;
+      }
       if (registro) await SecureStore.deleteItemAsync(registro);
       return resultado;
     };

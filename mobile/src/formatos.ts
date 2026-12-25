@@ -51,6 +51,22 @@ function reais(valor: string): string {
 }
 
 const dataBR = (dia: string): string => dia.split('-').reverse().join('/');
+// Entrada de data aceita DD/MM/AAAA ou AAAA-MM-DD e segue para a API sempre como AAAA-MM-DD.
+function dataISO(valor: string, campo?: string): string {
+  const texto = valor.trim().replace(/^(\d{2})\/(\d{2})\/(\d{4})$/, '$3-$2-$1');
+  const data = new Date(texto + 'T12:00:00Z');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(texto) || Number.isNaN(+data) || data.toISOString().slice(0, 10) !== texto) {
+    throw new ErroVisivel('Informe a data como DD/MM/AAAA.', { campo });
+  }
+  return texto;
+}
+
+function somarDias(dia: string, dias: number): string {
+  const data = new Date(dia + 'T12:00:00Z');
+  data.setUTCDate(data.getUTCDate() + dias);
+  return data.toISOString().slice(0, 10);
+}
+
 const entradaLocal = (valor: string): string => valor.replace(/^(\d{4}-\d{2}-\d{2}) /, (_, dia: string) => dataBR(dia) + ' ');
 function dataHora(valor: string): string {
   const [dia, hora] = local(valor).split(' ');
@@ -72,4 +88,4 @@ function situacao(item: { statusOperacional: Status; modalidadeRetirada: Modalid
   return item.modalidadeDevolucao === 'PETSHOP' ? 'Devolvido' : 'Entregue';
 }
 
-export { local, instante, dinheiro, centavos, decimal, reais, dataBR, entradaLocal, dataHora, whatsapp, situacao };
+export { local, instante, dinheiro, centavos, decimal, reais, dataBR, dataISO, somarDias, entradaLocal, dataHora, whatsapp, situacao };

@@ -81,8 +81,8 @@ test.each([true, false])('abrir WhatsApp com sucesso=%s exige confirmação e tr
     if (rota === '/clientes?busca=') return [{
       id: 1, nome: 'Mariana', saldo: '50.00', saldoNaoCobrado: '50.00', _count: { animais: 1 }
     }];
-    if (rota.endsWith('/cobranca/preparar')) return {
-      id: 9, telefone: '5541900000000', mensagem: 'Olá & #1', valorTotal: '50.00'
+    if (rota.includes('/cobranca')) return {
+      id: 9, clienteId: 1, telefone: '5541900000000', mensagem: 'Olá & #1', valorTotal: '50.00'
     };
     return [];
   });
@@ -91,6 +91,7 @@ test.each([true, false])('abrir WhatsApp com sucesso=%s exige confirmação e tr
   await act(async () => fireEvent.press(tela.getByText('Clientes')));
   await waitFor(() => expect(tela.getByText('Realizar cobrança')).toBeTruthy());
   await act(async () => fireEvent.press(tela.getByText('Realizar cobrança')));
+  await act(async () => fireEvent.press(await tela.findByText('Abrir no WhatsApp')));
   expect(abrir).toHaveBeenCalledWith('https://wa.me/5541900000000?text=' + encodeURIComponent('Olá & #1'));
   if (sucesso) expect(tela.getByText('Sim, confirmei o envio')).toBeTruthy();
   else expect(tela.getByText(/^Não foi possível abrir o WhatsApp\. Nenhuma cobrança foi confirmada\./)).toBeTruthy();

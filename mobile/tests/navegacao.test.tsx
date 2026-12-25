@@ -36,7 +36,8 @@ const inicial = [a, b, c, base];
 beforeEach(() => {
   jest.clearAllMocks();
   for (const [nome, fn] of Object.entries(mockController)) if (fn.mock) fn.mockResolvedValue('ok');
-  mockController.startUpdatingLocation.mockImplementation(async () => mockPosicao?.(posicao));
+  // O SDK 0.19.1 devolve void aqui, e a posição chega depois pelo listener.
+  mockController.startUpdatingLocation.mockImplementation(() => { setTimeout(() => mockPosicao?.(posicao), 0); });
   mockController.continueToNextDestination.mockResolvedValue({ waypoint: b.ponto });
 });
 

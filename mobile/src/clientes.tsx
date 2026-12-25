@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
-import { Botao, Campo, Estado, Texto, cores, estilo, useDados } from './ui';
-import { reais, centavos, dataHora } from './formatos';
+import { Botao, Campo, Erro, Estado, Texto, cores, estilo, useAtraso, useDados } from './ui';
+import { mensagemDaFalha } from './erros';
+import { reais, centavos, dataHora, dataISO } from './formatos';
 import type {
-  Ajuste, AnimalComTutor, ClienteLista, ClientePerfil, Contexto, Divida, Extrato, HistoricoVisitas, Paginas, PropsTela, Saldos, Servico,
+  Ajuste, AnimalComTutor, ClienteLista, ClientePerfil, Contexto, Divida, Extrato, HistoricoVisitas, Paginas, PreviaCobranca, PropsTela, Saldos, Servico,
   TipoMovimentacao
 } from './tipos';
 
@@ -26,12 +27,25 @@ function Saldo({ cliente }: { cliente: Saldos }) {
 function Cobrar({ app, cliente }: { app: Contexto; cliente: Saldos & { id: number; nome: string } }) {
   return <Botao titulo="Realizar cobrança" tipo="whatsapp"
     disabled={centavos(cliente.saldo) === 0n || app.cobrando || Boolean(app.rascunho)}
-    onPress={() => app.cobrar(cliente.id, cliente.nome)} />;
+    onPress={() => app.abrir('cobranca', 'Prévia da cobrança', { clienteId: cliente.id, nome: cliente.nome })} />;
+}
+
+export function Cobranca({ app, clienteId, nome }: PropsTela & Paginas['cobranca']) {
+  const recurso = useDados<PreviaCobranca>(app.requisitar, '/clientes/' + clienteId + '/cobranca', app.versao);
+  const previa = recurso.dados;
+  return <Estado recurso={recurso}>{previa && <>
+    <Text style={estilo.subtitulo}>{nome} · {reais(previa.valorTotal)}</Text>
+    <Texto suave>WhatsApp +{previa.telefone}</Texto>
+    <View style={estilo.painel}><Texto>{previa.mensagem}</Texto></View>
+    <Texto suave>A cobrança só entra no histórico depois que você confirmar o envio.</Texto>
+    <Botao titulo={app.cobrando ? 'Preparando…' : 'Abrir no WhatsApp'} tipo="whatsapp" disabled={app.cobrando || Boolean(app.rascunho)}
+      onPress={() => app.cobrar(previa, nome)} />
+  </>}</Estado>;
 }
 
 export function Clientes({ app }: PropsTela) {
   const [busca, definirBusca] = useState('');
-  const recurso = useDados<ClienteLista[]>(app.requisitar, '/clientes?busca=' + encodeURIComponent(busca), app.versao);
+  const recurso = useDados<ClienteLista[]>(app.requisitar, '/clientes?busca=' + encodeURIComponent(useAtraso(busca)), app.versao);
   return <ScrollView contentContainerStyle={estilo.pagina} keyboardShouldPersistTaps="handled">
     <View style={estilo.linha}>
       <Botao titulo="Lista" selecionado />
@@ -73,18 +87,25 @@ export function Historico({ app, rota }: PropsTela & Paginas['historico']) {
   const [inicio, definirInicio] = useState('');
   const [fim, definirFim] = useState('');
   const [consulta, definirConsulta] = useState('');
+  const [erro, definirErro] = useState('');
   const recurso = useDados<HistoricoVisitas>(app.requisitar, rota + consulta, app.versao);
   return <>
     <View style={estilo.linha}>
-      <Campo rotulo="De (AAAA-MM-DD)" value={inicio} onChangeText={definirInicio} />
-      <Campo rotulo="Até (AAAA-MM-DD)" value={fim} onChangeText={definirFim} />
+      <Campo rotulo="De (DD/MM/AAAA)" value={inicio} onChangeText={definirInicio} />
+      <Campo rotulo="Até (DD/MM/AAAA)" value={fim} onChangeText={definirFim} />
       <Botao titulo="Filtrar visitas" tipo="leve" onPress={() => {
-        const filtros: string[] = [];
-        if (inicio.trim()) filtros.push('inicio=' + encodeURIComponent(inicio.trim()));
-        if (fim.trim()) filtros.push('fim=' + encodeURIComponent(fim.trim()));
-        definirConsulta(filtros.length ? '?' + filtros.join('&') : '');
+        try {
+          const filtros: string[] = [];
+          if (inicio.trim()) filtros.push('inicio=' + dataISO(inicio));
+          if (fim.trim()) filtros.push('fim=' + dataISO(fim));
+          definirErro('');
+          definirConsulta(filtros.length ? '?' + filtros.join('&') : '');
+        } catch (falha) {
+          definirErro(mensagemDaFalha(falha));
+        }
       }} />
     </View>
+    <Erro mensagem={erro} />
     <Estado recurso={recurso}>{recurso.dados && <Frequencia historico={recurso.dados} />}</Estado>
   </>;
 }

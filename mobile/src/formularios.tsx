@@ -1,6 +1,6 @@
 import { useState, type Dispatch, type SetStateAction } from 'react';
 import { Text, View } from 'react-native';
-import { Botao, Campo, Erro, Estado, Texto, estilo, useDados, useEnvio } from './ui';
+import { Botao, Campo, Erro, Estado, Texto, estilo, useAtraso, useDados, useEnvio } from './ui';
 import { ErroVisivel } from './erros';
 import { instante, local, dinheiro, dataHora, entradaLocal, centavos, decimal, reais } from './formatos';
 
@@ -124,7 +124,8 @@ export function FormAtendimento({ app, dia, item, bloco, clienteInicial, inicioL
   const [retirada, definirRetirada] = useState<Modalidade>(item?.modalidadeRetirada ?? 'PETSHOP');
   const [devolucao, definirDevolucao] = useState<Modalidade>(item?.modalidadeDevolucao ?? 'PETSHOP');
   const [recebido, definirRecebido] = useState(Boolean(recebidoInicial));
-  const clientes = useDados<ClienteLista[]>(app.requisitar, !item && !cliente && !cadastro ? '/clientes?busca=' + encodeURIComponent(busca) : null, app.versao);
+  const termo = useAtraso(busca);
+  const clientes = useDados<ClienteLista[]>(app.requisitar, !item && !cliente && !cadastro ? '/clientes?busca=' + encodeURIComponent(termo) : null, app.versao);
   const animais = useDados<AnimalResumo[]>(app.requisitar, !item && cliente ? '/clientes/' + cliente.id + '/animais' : null, app.versao);
   const blocos = useDados<Bloco[]>(app.requisitar, '/agenda?data=' + dia, app.versao);
   const catalogo = useDados<Servico[]>(app.requisitar, somenteMover ? null : '/servicos', app.versao);

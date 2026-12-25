@@ -50,8 +50,28 @@ const mensagensV3: Record<string, string> = {
   'A série usa um serviço desativado.': 'Edite a série e selecione serviços ativos.',
   'Escolha hoje ou uma data anterior.': 'Escolha hoje ou uma data anterior.',
   'Há paradas que mudaram desde a seleção. Atualize a lista de clientes.': 'Há paradas que mudaram. Atualize a lista de clientes.',
-  'Data inválida.': 'Informe uma data válida.'
+  'Data inválida.': 'Informe uma data válida.',
+  'Já existe um registro correspondente ou o vínculo impede a operação.': 'Já existe um registro igual ou ligado a este. Confira os dados.',
+  'Já há uma rota ativa.': 'Já há uma rota em andamento. Conclua ou cancele a atual antes de iniciar outra.',
+  'A rota mudou. Atualize as paradas.': 'A rota mudou em outro aparelho. Conferimos a versão atual, repita a ação se ainda for necessária.'
 };
+
+// Mensagens do servidor que já servem ao usuário como estão.
+const mensagensDiretas = new Set([
+  'A base mudou. Planeje outra rota.', 'A localização atual precisa estar na área de atendimento confirmada.',
+  'A prévia expirou. Calcule a rota novamente.', 'A próxima parada mudou. Atualize a rota.',
+  'Atualize o horário fixo antes de continuar.',
+  'Conclua a parada em atendimento e mantenha pelo menos duas paradas pendentes para reotimizar.',
+  'Confirme o endereço do petshop nas configurações.', 'Escolha hoje ou uma data futura para o início.',
+  'Escolha hoje ou uma data futura.', 'Escolha uma data entre hoje e os próximos 365 dias.',
+  'Esta chave já foi usada com outros dados.', 'Esta parada não aguarda continuação.', 'Esta rota já foi encerrada.',
+  'Este conflito não está mais disponível para resolução.', 'Há paradas que mudaram desde a prévia.',
+  'Identificador inválido.', 'Informe a data como AAAA-MM-DD.', 'Informe horários diferentes para início e fim.',
+  'O atendimento mudou em outro aparelho. Confira a agenda atualizada.', 'O endereço da base mudou. Calcule a rota novamente.',
+  'O endereço mudou em outro aparelho.', 'O fim deve ser igual ou posterior ao início.', 'O horário fixo foi encerrado.',
+  'O resultado mudou. Valide o endereço novamente.', 'O término deve ser igual ou posterior ao início.',
+  'O token pertence a outra instalação.', 'Um endereço mudou. Confira as paradas antes de recalcular.'
+]);
 
 const campos: Record<string, string> = {
   nome: 'o nome', telefone: 'o WhatsApp com DDI e DDD', endereco: 'o endereço', porte: 'o porte',
@@ -66,6 +86,15 @@ function erroHttp(status: number, rota: string, token?: string | null, resposta?
   let mensagem = inesperado;
   let campo: string | undefined;
   const mensagensMapas: Record<string, string> = {
+    MAPAS_TIMEOUT: 'O Google Maps demorou demais para responder. Tente novamente ou siga pela lista do Operacional.',
+    MAPAS_OCUPADO: 'Já há um cálculo de rota em andamento. Aguarde alguns instantes e tente novamente.',
+    MAPAS_NEGADO: 'O Google Maps recusou a consulta. Peça ao suporte para conferir a chave e o faturamento.',
+    MAPAS_TRECHOS_INVALIDOS: 'O Google Maps devolveu um trajeto incompleto. Revise as paradas e calcule de novo.',
+    ENDERECO_BASE_ALTERADO: 'O ponto do petshop mudou no mapa. Valide e confirme o endereço nas Configurações.',
+    ENDERECO_NAO_CONFIRMADO: 'Não localizamos o petshop com precisão. Confira número, CEP e município.',
+    NAVEGACAO_DESATIVADA: 'O GPS integrado está desativado. Use o Google Maps externo ou a lista de paradas.',
+    PUSH_DESATIVADO: 'O servidor ainda não envia avisos para o aparelho.',
+    BANCO_OCUPADO: 'O sistema está ocupado. Tente novamente em instantes.',
     MAPAS_SEM_CONFIGURACAO: 'O Google Maps ainda não foi configurado neste servidor.',
     MAPAS_INDISPONIVEL: 'O Google Maps está indisponível. Tente novamente em instantes.',
     MAPAS_LIMITE: 'O limite de uso do Google Maps foi atingido. Os fluxos operacionais continuam disponíveis.',
@@ -89,6 +118,8 @@ function erroHttp(status: number, rota: string, token?: string | null, resposta?
       mensagem = 'O horário de término precisa ser depois do horário de início.';
     } else if (Object.hasOwn(codigos, codigo)) {
       mensagem = codigos[codigo];
+    } else if (mensagensDiretas.has(original)) {
+      mensagem = original;
     } else if (Object.hasOwn(mensagensV3, original)) {
       mensagem = mensagensV3[original];
     } else if (status === 422 && campo && Object.hasOwn(campos, campo)) {

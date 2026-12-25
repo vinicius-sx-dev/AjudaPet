@@ -404,6 +404,10 @@ export function PainelRota({ app, rota, maximizado, maximizar, finalizar }: Prop
                   'O Google Maps recalculará a ordem a partir da sua localização atual.', [
                     { text: 'Manter ordem', style: 'cancel' }, { text: 'Reotimizar', onPress: reotimizar }
                   ])} />}
+              {integrada && !Navegacao && !aguardando && !rota.progresso?.base && <Botao
+                titulo={'Cheguei em ' + (proxima?.nome ?? rota.retorno)} disabled={envio.ocupado}
+                onPress={() => envio.executar(() => trocarProgresso(proxima?.id ?? null, 'chegar'))} />}
+              {rota.progresso?.base && !proxima && <Texto>Chegada à base registrada. Finalize a rota quando concluir.</Texto>}
               {aguardando && proxima && <Botao titulo="Continuar com pendências nesta parada" disabled={envio.ocupado}
                 onPress={() => envio.executar(() => trocarProgresso(proxima.id, 'continuar'))} />}
               {rota.paradas.map((item, i) => <View style={estilo.painel} key={item.id}>

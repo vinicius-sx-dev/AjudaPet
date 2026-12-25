@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { View } from 'react-native';
-import { Botao, Campo, Erro, Estado, Texto, estilo, useDados, useEnvio } from './ui';
+import { Botao, Campo, Erro, Estado, Texto, estilo, useAtraso, useDados, useEnvio } from './ui';
 import { reais, dataHora } from './formatos';
 import type { Alerta, Cursor, FaixaAtraso, Paginas, PropsTela, RelatorioAtraso, RelatorioDiario } from './tipos';
 
@@ -16,9 +16,10 @@ export function Inadimplencia({ app, id, data }: PropsTela & Paginas['inadimplen
   const [pagina, definirPagina] = useState(1);
   const [faixa, definirFaixa] = useState('');
   const [ordem, definirOrdem] = useState('saldo');
+  const termo = useAtraso(busca.trim());
   const rota = '/gestao/inadimplencia' + (id ? '/clientes/' + id : '') + '?pagina=' + pagina +
     (data ? '&data=' + data : '') + (filtro ? '&filtro=' + filtro : '') + (faixa ? '&faixa=' + encodeURIComponent(faixa) : '') +
-    '&ordem=' + ordem + (busca.trim() ? '&busca=' + encodeURIComponent(busca.trim()) : '');
+    '&ordem=' + ordem + (termo ? '&busca=' + encodeURIComponent(termo) : '');
   const recurso = useDados<RelatorioAtraso>(app.requisitar, rota, app.versao);
   const dados = recurso.dados;
   return <>
@@ -61,7 +62,8 @@ export function Inadimplencia({ app, id, data }: PropsTela & Paginas['inadimplen
               <Botao titulo="Registrar pagamento" onPress={() => app.abrir('financeiro', 'Registrar pagamento', {
                 titulo: 'Registrar pagamento', rota: '/clientes/' + item.id + '/pagamentos', metodo: 'POST'
               })} />
-              <Botao titulo="Preparar cobrança" tipo="leve" disabled={app.cobrando} onPress={() => app.cobrar(item.id, item.nome)} />
+              <Botao titulo="Preparar cobrança" tipo="leve" disabled={app.cobrando || Boolean(app.rascunho)}
+                onPress={() => app.abrir('cobranca', 'Prévia da cobrança', { clienteId: item.id, nome: item.nome })} />
             </>}
           </>}
         </View>)}
@@ -104,7 +106,6 @@ export function RelatoriosInadimplencia({ app }: PropsTela) {
         <Botao titulo="Ver relatório" tipo="leve" onPress={() => selecionar(item)} />
       </View>)}
     </Estado>
-    <Erro mensagem={recurso.erroAtualizacao} />
     <Texto suave>Página {cursores.length}</Texto>
     <View style={estilo.linha}>
       <Botao titulo="Anterior" tipo="leve" disabled={!cursor}

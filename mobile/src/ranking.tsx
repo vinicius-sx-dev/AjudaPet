@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Paginacao } from './gestao';
-import { Botao, Campo, Estado, Texto, estilo, useDados } from './ui';
+import { Botao, Campo, Estado, Texto, estilo, useAtraso, useDados } from './ui';
 import { reais } from './formatos';
 import type { Pagina, Paginas, Pontuacao, PropsTela } from './tipos';
 
@@ -9,7 +9,8 @@ export function Ranking({ app }: PropsTela) {
   const [busca, mudarBusca] = useState('');
   const [filtro, mudarFiltro] = useState('');
   const [pagina, mudarPagina] = useState(1);
-  const rota = '/clientes/ranking?pagina=' + pagina + (busca.trim() ? '&busca=' + encodeURIComponent(busca.trim()) : '') +
+  const termo = useAtraso(busca.trim());
+  const rota = '/clientes/ranking?pagina=' + pagina + (termo ? '&busca=' + encodeURIComponent(termo) : '') +
     (filtro ? '&filtro=' + filtro : '');
   const recurso = useDados<Pagina<Pontuacao>>(app.requisitar, rota, app.versao);
   return <>

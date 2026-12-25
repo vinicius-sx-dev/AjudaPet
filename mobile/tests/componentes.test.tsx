@@ -169,7 +169,7 @@ test('histórico filtra período e catálogo permite editar', async () => {
   const app = criarApp(frequencia);
   const tela = render(<Historico app={app} rota="/animais/2/historico" />);
   await waitFor(() => expect(tela.getByText('1 neste mês · 1 neste ano · 1 no total')).toBeTruthy());
-  fireEvent.changeText(tela.getByLabelText('De (AAAA-MM-DD)'), '2026-12-01');
+  fireEvent.changeText(tela.getByLabelText('De (DD/MM/AAAA)'), '2026-12-01');
   fireEvent.press(tela.getByText('Filtrar visitas'));
   await waitFor(() => expect(app.requisitar).toHaveBeenCalledWith('/animais/2/historico?inicio=2026-12-01', expect.anything()));
   tela.unmount();

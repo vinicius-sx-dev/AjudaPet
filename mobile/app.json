@@ -4,6 +4,7 @@
     "slug": "ajudapet",
     "version": "1.0.0",
     "orientation": "portrait",
+    "platforms": ["android", "ios"],
     "plugins": [
       "expo-secure-store",
       [
@@ -13,7 +14,7 @@
         }
       ],
       "expo-status-bar",
-      "expo-audio",
+      ["expo-audio", { "microphonePermission": false, "recordAudioAndroid": false, "enableBackgroundPlayback": false }],
       ["expo-build-properties", { "android": { "minSdkVersion": 24 }, "ios": { "deploymentTarget": "17.0" } }],
       "./withNavigation"
     ],

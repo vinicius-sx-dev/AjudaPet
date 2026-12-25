@@ -2,9 +2,9 @@ import { Feedback, useFeedback } from './src/feedback';
 import { desativarPush, PreferenciaPush, usarPush } from './src/push';
 import { Inadimplencia, Notificacoes, RelatoriosInadimplencia } from './src/inadimplencia';
 import { Petshop } from './src/petshop';
-import { useCallback, useEffect, useRef, useState, type ComponentRef, type ComponentType } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ComponentType } from 'react';
 import {
-  ActivityIndicator, Animated, AppState, BackHandler, KeyboardAvoidingView, Image, Linking, Platform, ScrollView, Text, TextInput, View,
+  ActivityIndicator, Animated, AppState, BackHandler, KeyboardAvoidingView, Image, Linking, PanResponder, Platform, ScrollView, Text, TextInput, View,
   useWindowDimensions
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -14,18 +14,18 @@ import { Balanco, FecharDia, Fechamentos, Gestao } from './src/gestao';
 import { PainelRota, PlanejarRota, TransportesDia } from './src/rotas';
 import { Ranking, Score } from './src/ranking';
 import { Recorrencias, Serie, FormRecorrencia } from './src/recorrencias';
-import { Animal, Clientes, Historico, Perfil, Servicos } from './src/clientes';
+import { Animal, Clientes, Cobranca, Historico, Perfil, Servicos } from './src/clientes';
 import { Cadastro, FormAtendimento, FormBloco, FormEntrega, FormFinanceiro, FormServico } from './src/formularios';
 import { api, apagarRascunho, apagarSessao, lerRascunho, lerSessao, salvarRascunho, salvarSessao } from './src/api';
 import { Botao, Campo, Erro, Texto, cores, estilo, useEnvio } from './src/ui';
 import { ErroVisivel, mensagemDaFalha } from './src/erros';
+import { abaDoGesto, gestoHorizontal, type Aba } from './src/gestos';
 import { local, reais, whatsapp } from './src/formatos';
 
 import type {
-  CobrancaPreparada, Contexto, Opcoes, Paginas, PropsAba, PropsCadastro, Rascunho, RegistroRota, Requisitar, RotaEmUso
+  CobrancaPreparada, Contexto, Opcoes, Paginas, PreviaCobranca, PropsAba, PropsCadastro, Rascunho, RegistroRota, Requisitar, RotaEmUso
 } from './src/tipos';
 
-type Aba = 'Agenda' | 'Operacional' | 'Clientes' | 'Gestão';
 type TipoPagina = keyof Paginas;
 interface PaginaAberta { id: number; tipo: TipoPagina; titulo: string; props: object }
 
@@ -33,7 +33,7 @@ const marca = require('./assets/ajudapet.jpg');
 const abas: Aba[] = ['Agenda', 'Operacional', 'Clientes', 'Gestão'];
 // abrir() garante que cada tipo recebe as próprias props, por isso a tabela pode ser genérica aqui.
 const paginas: Partial<Record<TipoPagina, ComponentType<any>>> = {
-  petshop: Petshop, inadimplencia: Inadimplencia, notificacoes: Notificacoes, relatoriosInadimplencia: RelatoriosInadimplencia,
+  cobranca: Cobranca, petshop: Petshop, inadimplencia: Inadimplencia, notificacoes: Notificacoes, relatoriosInadimplencia: RelatoriosInadimplencia,
   planejarRota: PlanejarRota, transportesDia: TransportesDia,
   balanco: Balanco, fechar: FecharDia, fechamentos: Fechamentos, ranking: Ranking, score: Score,
   recorrencias: Recorrencias, serie: Serie, formRecorrencia: FormRecorrencia, operacionalDia: Operacional,
@@ -41,7 +41,7 @@ const paginas: Partial<Record<TipoPagina, ComponentType<any>>> = {
   financeiro: FormFinanceiro, historico: Historico, perfil: Perfil, servico: FormServico, servicos: Servicos
 };
 
-function Login({ entrar, erroSessao }: { entrar: (token: string) => void; erroSessao: string }) {
+function Login({ entrar, erroSessao, restaurar }: { entrar: (token: string) => void; erroSessao: string; restaurar?: () => void }) {
   const [login, definirLogin] = useState('');
   const [senha, definirSenha] = useState('');
   const envio = useEnvio(api);
@@ -73,7 +73,8 @@ function Login({ entrar, erroSessao }: { entrar: (token: string) => void; erroSe
         secureTextEntry={!visivel} returnKeyType="go" onSubmitEditing={enviar} editable={!envio.ocupado} />
       <Botao titulo={visivel ? 'Ocultar senha' : 'Mostrar senha'} tipo="leve" onPress={() => definirVisivel(atual => !atual)} />
       <Erro mensagem={envio.erro || erroSessao} />
-      <Botao titulo={envio.ocupado ? 'Entrando…' : 'Entrar'} disabled={envio.ocupado} onPress={enviar} />
+      {restaurar && <Botao titulo="Tentar restaurar a sessão" disabled={envio.ocupado} onPress={restaurar} />}
+      <Botao titulo={envio.ocupado ? 'Entrando…' : 'Entrar'} tipo={restaurar ? 'leve' : 'primario'} disabled={envio.ocupado} onPress={enviar} />
     </View>
   </ScrollView>;
 }
@@ -89,6 +90,7 @@ function Aplicacao() {
   const [token, definirToken] = useState<string | null>(null);
   const [iniciando, definirIniciando] = useState(true);
   const [erroSessao, definirErroSessao] = useState('');
+  const [sessaoPendente, definirSessaoPendente] = useState(false);
   const [aba, definirAba] = useState<Aba>('Agenda');
   const [visitadas, definirVisitadas] = useState<Aba[]>(['Agenda']);
   function trocarAba(nome: Aba) {
@@ -104,6 +106,16 @@ function Aplicacao() {
     }
     definirAba(nome);
   }
+  const trocar = useRef(trocarAba);
+  trocar.current = trocarAba;
+  // Atalho para as abas inferiores. A alça em arraste recusa a cessão do toque e o movimento vertical continua na rolagem.
+  const gesto = useMemo(() => PanResponder.create({
+    onMoveShouldSetPanResponder: (_, { dx, dy }) => gestoHorizontal(dx, dy, 24) && ['Agenda', 'Operacional'].includes(aba),
+    onPanResponderRelease: (_, { dx, dy }) => {
+      const destino = abaDoGesto(aba, dx, dy);
+      if (destino) trocar.current(destino);
+    }
+  }), [aba]);
   useEffect(() => {
     const destino = abas.indexOf(aba) * ((width - 16) / abas.length);
     if (reduzir) indicador.setValue(destino);
@@ -125,7 +137,7 @@ function Aplicacao() {
     return () => assinatura.remove();
   }, [atualizar]);
   const voltar = useCallback(() => definirPilha(atual => atual.slice(0, -1)), []);
-  const expirar = useCallback(() => {
+  const encerrarSessao = useCallback((mensagem: string) => {
     consultaRota.current++;
     definirRotaAtiva(null);
     definirErroRota('');
@@ -135,30 +147,37 @@ function Aplicacao() {
     definirPilha([]);
     definirAba('Agenda');
     definirVisitadas(['Agenda']);
-    definirErroSessao('A sessão expirou. Entre novamente.');
-    apagarSessao().catch(() => {});
+    definirErroSessao(mensagem);
   }, []);
+  const expirar = useCallback(() => {
+    encerrarSessao('A sessão expirou. Entre novamente.');
+    apagarSessao().catch(() => {});
+  }, [encerrarSessao]);
   const requisitar: Requisitar = useCallback(<T,>(rota: string, opcoes?: Opcoes) =>
     api<T>(rota, { ...opcoes, token, expirar }), [token, expirar]);
 
-  useEffect(() => {
-    async function restaurar() {
-      definirIniciando(true);
-      try {
-        const [sessao, pendente] = await Promise.all([lerSessao(), lerRascunho()]);
-        if (pendente) definirRascunho(JSON.parse(pendente));
-        if (sessao) {
-          await api('/auth/me', { token: sessao, expirar });
-          definirToken(sessao);
-        }
-      } catch (erro) {
-        definirErroSessao(mensagemDaFalha(erro));
-      } finally {
-        definirIniciando(false);
+  const restaurar = useCallback(async () => {
+    definirIniciando(true);
+    definirErroSessao('');
+    definirSessaoPendente(false);
+    let sessao: string | null = null;
+    try {
+      const pendente = await lerRascunho();
+      if (pendente) definirRascunho(JSON.parse(pendente));
+      sessao = await lerSessao();
+      if (sessao) {
+        await api('/auth/me', { token: sessao, expirar });
+        definirToken(sessao);
       }
+    } catch (erro) {
+      definirErroSessao(mensagemDaFalha(erro));
+      // Sem resposta do servidor, a sessão guardada continua válida e não exige digitar a senha de novo.
+      definirSessaoPendente(Boolean(sessao) && !(erro instanceof ErroVisivel && erro.status === 401));
+    } finally {
+      definirIniciando(false);
     }
-    void restaurar();
   }, [expirar]);
+  useEffect(() => { void restaurar(); }, [restaurar]);
 
   useEffect(() => {
     const inscricao = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -231,15 +250,10 @@ function Aplicacao() {
   }, [calculadaEm]);
 
   async function sair() {
-    await desativarPush(requisitar);
+    // Sem internet, o servidor não recebe o cancelamento dos avisos, mas isso não pode prender a pessoa na conta.
+    await desativarPush(requisitar).catch(() => {});
     await apagarSessao();
-    definirRotaAtiva(null);
-    maximizarMapa(false);
-    definirToken(null);
-    definirPilha([]);
-    definirAba('Agenda');
-    definirVisitadas(['Agenda']);
-    definirErroSessao('');
+    encerrarSessao('');
   }
 
   async function tarefaCobranca(acao: () => Promise<void>) {
@@ -257,9 +271,14 @@ function Aplicacao() {
     }
   }
 
-  function cobrar(clienteId: number, nome: string) {
+  function cobrar(previa: PreviaCobranca, nome: string) {
+    const { clienteId } = previa;
     return tarefaCobranca(async () => {
       const snapshot = await requisitar<CobrancaPreparada>('/clientes/' + clienteId + '/cobranca/preparar', { metodo: 'POST' });
+      if (snapshot.mensagem !== previa.mensagem || snapshot.telefone !== previa.telefone) {
+        atualizar();
+        throw new ErroVisivel('Os valores ou o contato mudaram desde a prévia. Confira a nova mensagem antes de enviar.');
+      }
       const pendente = { id: snapshot.id, clienteId, nome, valorTotal: snapshot.valorTotal };
       const url = whatsapp(snapshot.telefone, snapshot.mensagem);
       await salvarRascunho(pendente);
@@ -270,6 +289,7 @@ function Aplicacao() {
         throw new ErroVisivel('Não foi possível abrir o WhatsApp. Nenhuma cobrança foi confirmada. Confira o aplicativo e o telefone do cliente.');
       }
       definirRascunho(pendente);
+      fecharPagina();
     });
   }
 
@@ -317,7 +337,8 @@ function Aplicacao() {
   const telasPrincipais: Record<Aba, ComponentType<PropsAba>> = {Agenda, Operacional, Clientes, Gestão: Gestao };
 
   if (iniciando) return <ActivityIndicator style={{ flex: 1 }} accessibilityLabel="Restaurando sessão" color={cores.marca} />;
-  if (!token) return <Login erroSessao={erroSessao} entrar={sessao => { definirErroSessao(''); definirToken(sessao); }} />;
+  if (!token) return <Login erroSessao={erroSessao} restaurar={sessaoPendente ? restaurar : undefined}
+    entrar={sessao => { definirErroSessao(''); definirSessaoPendente(false); definirToken(sessao); }} />;
 
   return <>
     <View style={{ paddingHorizontal: 16, paddingVertical: 9, backgroundColor: cores.cartao, gap: 8 }}>
@@ -338,7 +359,7 @@ function Aplicacao() {
         </View>
       </View>}
     </View>
-    <Animated.View style={{ flex: 1, display: pagina ? 'none' : 'flex', opacity: opacidade,
+    <Animated.View {...gesto.panHandlers} style={{ flex: 1, display: pagina ? 'none' : 'flex', opacity: opacidade,
       transform: [{ translateX: deslocamento }] }}>
       {abas.map(nome => {
         const Principal = telasPrincipais[nome];

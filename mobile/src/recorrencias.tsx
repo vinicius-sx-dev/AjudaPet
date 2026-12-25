@@ -2,12 +2,12 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Transporte } from './formularios';
 import { Paginacao } from './gestao';
-import { Botao, Campo, Erro, Estado, Texto, estilo, useDados, useEnvio } from './ui';
+import { Botao, Campo, Erro, Estado, Texto, estilo, useAtraso, useDados, useEnvio } from './ui';
 import type {
   AnimalResumo, Bloco, Cliente, ClienteLista, EstadoSerie, Modalidade, Ocorrencia, Pagina, Paginas, PreviaSerie, PropsTela, Serie as SerieFixa,
   SerieDetalhe, Servico
 } from './tipos';
-import { local, dataBR, dataHora, dinheiro, instante, reais } from './formatos';
+import { local, dataBR, dataHora, dataISO, dinheiro, entradaLocal, instante, reais, somarDias } from './formatos';
 import { ErroVisivel } from './erros';
 
 const dias = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
@@ -19,8 +19,9 @@ const hoje = () => local().slice(0, 10);
 export function Recorrencias({ app }: PropsTela) {
   const [pagina, mudarPagina] = useState(1);
   const [busca, mudarBusca] = useState('');
+  const termo = useAtraso(busca.trim());
   const recurso = useDados<Pagina<SerieFixa>>(app.requisitar, '/recorrencias?pagina=' + pagina +
-    (busca.trim() ? '&busca=' + encodeURIComponent(busca.trim()) : ''), app.versao);
+    (termo ? '&busca=' + encodeURIComponent(termo) : ''), app.versao);
   return <>
     <Botao titulo="Novo horário fixo" onPress={() => app.abrir('formRecorrencia', 'Novo horário fixo')} />
     <Campo rotulo="Buscar tutor ou pet" value={busca} onChangeText={texto => { mudarBusca(texto); mudarPagina(1); }} />
@@ -41,8 +42,8 @@ export function FormRecorrencia({ app, serie }: PropsTela & Paginas['formRecorre
   const [cliente, mudarCliente] = useState<Cliente | null>(serie?.animal.cliente ?? null);
   const [animal, mudarAnimal] = useState<AnimalResumo | null>(serie?.animal ?? null);
   const [selecao, mudarSelecao] = useState(serie?.diasSemana ?? []);
-  const [inicioLocal, mudarInicio] = useState(serie?.inicioLocal ?? hoje());
-  const [fimLocal, mudarFim] = useState(serie?.fimLocal ?? '');
+  const [inicioLocal, mudarInicio] = useState(dataBR(serie?.inicioLocal ?? hoje()));
+  const [fimLocal, mudarFim] = useState(serie?.fimLocal ? dataBR(serie.fimLocal) : '');
   const [horaInicio, mudarHoraInicio] = useState(serie?.horaInicio ?? '08:00');
   const [horaFim, mudarHoraFim] = useState(serie?.horaFim ?? '09:00');
   const [valor, mudarValor] = useState(serie?.valorPrevisto ?? '');
@@ -51,7 +52,8 @@ export function FormRecorrencia({ app, serie }: PropsTela & Paginas['formRecorre
   const [observacoes, mudarObs] = useState(serie?.observacoes ?? '');
   const [servicoIds, mudarServicos] = useState(serie?.servicos.map(s => s.servicoId) ?? []);
   const [previa, definirPrevia] = useState<(PreviaSerie & { regra: object }) | null>(null);
-  const clientes = useDados<ClienteLista[]>(app.requisitar, cliente || previa ? null : '/clientes?busca=' + encodeURIComponent(busca), app.versao);
+  const termo = useAtraso(busca);
+  const clientes = useDados<ClienteLista[]>(app.requisitar, cliente || previa ? null : '/clientes?busca=' + encodeURIComponent(termo), app.versao);
   const animais = useDados<AnimalResumo[]>(app.requisitar, cliente && !previa ? '/clientes/' + cliente.id + '/animais' : null, app.versao);
   const catalogo = useDados<Servico[]>(app.requisitar, previa ? null : '/servicos', app.versao);
   const envio = useEnvio(app.requisitar);
@@ -102,8 +104,8 @@ export function FormRecorrencia({ app, serie }: PropsTela & Paginas['formRecorre
       <Botao titulo="Todos os dias" tipo={selecao.length === 7 ? 'primario' : 'leve'} selecionado={selecao.length === 7}
         onPress={() => mudarSelecao(selecao.length === 7 ? [] : [1, 2, 3, 4, 5, 6, 7])} />
     </View>
-    {campo('Data inicial (AAAA-MM-DD)', inicioLocal, mudarInicio)}
-    {campo('Data final opcional (AAAA-MM-DD)', fimLocal, mudarFim)}
+    {campo('Data inicial (DD/MM/AAAA)', inicioLocal, mudarInicio)}
+    {campo('Data final opcional (DD/MM/AAAA)', fimLocal, mudarFim)}
     {campo('Hora inicial (HH:MM)', horaInicio, mudarHoraInicio)}
     {campo('Hora final (HH:MM)', horaFim, mudarHoraFim)}
     {/^[0-2]\d:[0-5]\d$/.test(horaFim) && horaFim < horaInicio && <Texto suave>O horário termina no dia seguinte.</Texto>}
@@ -121,7 +123,7 @@ export function FormRecorrencia({ app, serie }: PropsTela & Paginas['formRecorre
     <Botao titulo="Gerar prévia" disabled={envio.ocupado} onPress={() => envio.executar(async enviar => {
       if (!animal || !selecao.length || !servicoIds.length) throw new ErroVisivel('Selecione o animal, os dias da semana e os serviços.');
       const regra = { animalId: animal.id, diasSemana: selecao, horaInicio: horaInicio.trim(), horaFim: horaFim.trim(),
-        inicioLocal: inicioLocal.trim(), fimLocal: fimLocal.trim() || null, valorPrevisto: dinheiro(valor, 'valorPrevisto'),
+        inicioLocal: dataISO(inicioLocal), fimLocal: fimLocal.trim() ? dataISO(fimLocal) : null, valorPrevisto: dinheiro(valor, 'valorPrevisto'),
         modalidadeRetirada: retirada, modalidadeDevolucao: devolucao, servicoIds, observacoes: observacoes.trim() };
       const resultado = await enviar<PreviaSerie>('/recorrencias/previa', 'POST', { regra, ...(serie && { serieId: serie.id }) });
       definirPrevia({ ...resultado, regra });
@@ -131,8 +133,9 @@ export function FormRecorrencia({ app, serie }: PropsTela & Paginas['formRecorre
 
 function Resolver({ app, serie, item, aoResolver }: PropsTela & { serie: SerieFixa; item: Ocorrencia; aoResolver: () => void }) {
   const [acao, mudarAcao] = useState<Acao | null>(null);
-  const [inicio, mudarInicio] = useState(item.dataOriginal + ' ' + serie.horaInicio);
-  const [fim, mudarFim] = useState(item.dataOriginal + ' ' + serie.horaFim);
+  const [inicio, mudarInicio] = useState(entradaLocal(item.dataOriginal + ' ' + serie.horaInicio));
+  const [fim, mudarFim] = useState(entradaLocal(
+    somarDias(item.dataOriginal, serie.horaFim < serie.horaInicio ? 1 : 0) + ' ' + serie.horaFim));
   const envio = useEnvio(app.requisitar);
   const agenda = useDados<Bloco[]>(app.requisitar, acao === 'associar' ? '/agenda?data=' + item.dataOriginal : null, app.versao);
   const candidatos = agenda.dados?.flatMap(b => b.atendimentos).filter(a =>
@@ -150,8 +153,8 @@ function Resolver({ app, serie, item, aoResolver }: PropsTela & { serie: SerieFi
         onPress={() => confirmar({ atendimentoId: a.id })} />)}
     </Estado>}
     {acao === 'remarcar' && <>
-      <Campo rotulo="Novo início (AAAA-MM-DD HH:MM)" value={inicio} onChangeText={mudarInicio} />
-      <Campo rotulo="Novo fim (AAAA-MM-DD HH:MM)" value={fim} onChangeText={mudarFim} />
+      <Campo rotulo="Novo início (DD/MM/AAAA HH:MM)" value={inicio} onChangeText={mudarInicio} />
+      <Campo rotulo="Novo fim (DD/MM/AAAA HH:MM)" value={fim} onChangeText={mudarFim} />
       <Botao titulo="Confirmar novo horário" disabled={envio.ocupado}
         onPress={() => confirmar(() => ({ intervalo: { inicio: instante(inicio, 'inicio'), fim: instante(fim, 'fim') } }))} />
     </>}

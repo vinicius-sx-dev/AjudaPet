@@ -23,6 +23,11 @@
     },
     "ios": {
       "bundleIdentifier": "com.ajudapet.app"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "8ecbfb7b-0c17-4013-9083-d2c3114a8478"
+      }
     }
   }
 }

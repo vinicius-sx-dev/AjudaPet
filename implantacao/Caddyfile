@@ -1,0 +1,6 @@
+# O certificado HTTPS é obtido e renovado sozinho.
+{$DOMINIO} {
+	encode zstd gzip
+	header Strict-Transport-Security max-age=31536000
+	reverse_proxy api:4000
+}

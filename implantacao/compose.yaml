@@ -1,0 +1,52 @@
+# API, banco e HTTPS em um servidor só. Use instalar.sh, que cria os arquivos .env e .env.api.
+name: ajudapet
+
+x-comum: &comum
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+services:
+  mysql:
+    <<: *comum
+    image: mysql:8.4
+    command: ["--binlog-expire-logs-seconds=259200"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Rode instalar.sh}
+      MYSQL_DATABASE: ajudapet
+      MYSQL_USER: ajudapet
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Rode instalar.sh}
+    volumes: ["mysql:/var/lib/mysql"]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+
+  api:
+    <<: *comum
+    build: ..
+    image: ajudapet-api
+    env_file: .env.api
+    environment:
+      DATABASE_URL: mysql://ajudapet:${MYSQL_PASSWORD}@mysql:3306/ajudapet
+      PORT: "4000"
+      TRUST_PROXY: "1"
+    depends_on:
+      mysql: { condition: service_healthy }
+
+  caddy:
+    <<: *comum
+    image: caddy:2
+    environment:
+      DOMINIO: ${DOMINIO:?Rode instalar.sh}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    depends_on: [api]
+
+volumes:
+  mysql:
+  caddy:

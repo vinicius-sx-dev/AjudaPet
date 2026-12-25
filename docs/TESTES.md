@@ -116,7 +116,7 @@ A segunda execução completa de integração corrigiu duas fixtures históricas
 
 1. Instale o app Expo SDK 58 com a API de teste. Confirme sessão restaurada, quatro abas, botão Voltar do Android e telas em um aparelho pequeno e outro maior.
 2. Na Agenda, crie uma visita, mova com a alça e repita pela ação manual. No Operacional, receba e entregue. Confira saldo, ranking e balanço, incluindo a atualização ao voltar de segundo plano.
-3. Abra Fechar o dia antes das 18h30 e visualize a prévia. Verifique que sair da tela preserva o histórico. Volte, confirme, altere um dado e confirme uma nova revisão.
+3. Abra Fechar o dia em qualquer horário e visualize a prévia. Verifique que sair da tela preserva o histórico. Volte, confirme, altere um dado e confirme uma nova revisão.
 4. Crie uma série em múltiplos dias sobre um bloco exato e um horário parcialmente ocupado. Resolva o conflito, mova uma ocorrência e edite a série. Confira que a alteração individual foi preservada.
 5. Simule sessão expirada, perda de conexão e retorno do WhatsApp. Confirme o rascunho apenas após o envio no WhatsApp.
 

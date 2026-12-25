@@ -128,4 +128,6 @@ npx expo install --check
 npx expo export --platform all
 ```
 
+Para colocar a API no ar, siga [docs/HOSPEDAGEM.md](docs/HOSPEDAGEM.md).
+
 Consulte as [regras do MVP](docs/MVP_V3.md), o [contrato REST](docs/API.md) e os [resultados de teste](docs/TESTES.md). A [auditoria da V2.2](docs/AUDITORIA_V2_2.md) registra os defeitos encontrados, as correções e as pendências.

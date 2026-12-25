@@ -58,7 +58,7 @@ Ambiente: Node 22.24, MySQL 8.0.46. O motor nativo do Prisma não pôde ser baix
 | Situação | IDs |
 |---|---|
 | Aprovado por teste automatizado | 02, 03, 04, 05, 06, 07, 08, 09, 10, 11 (falha do mapa), 12, 14, 15, 16 |
-| Parcial | 01 (sessão expirada coberta, sem formulário aberto), 13 (hash e revisões cobertos, corte das 18h30 depende de decisão), 17 (teclado e gesto exigem aparelho), 18 (rota legada coberta, atualização de APK não) |
+| Parcial | 01 (sessão expirada coberta, sem formulário aberto), 13 (hash e revisões cobertos, sem corte das 18h30, por decisão do responsável), 17 (teclado e gesto exigem aparelho), 18 (rota legada coberta, atualização de APK não) |
 
 ## Implantação
 
@@ -70,7 +70,7 @@ Ambiente: Node 22.24, MySQL 8.0.46. O motor nativo do Prisma não pôde ser baix
 ## Pendências
 
 - Aparelho: GPS integrado, arraste, gesto entre abas, teclado sobre campos no Android e retorno do WhatsApp.
-- Decisão comercial: `docs/POS_MVP_V1.md` permite fechar o dia a qualquer hora, e o documento de passagem pede 18h30. Nada foi mudado.
-- Ausentes: troca de senha pelo aplicativo e limpeza da tabela `Operacao`, que só cresce.
+- Resolvido em 25/12/2026: o dia pode ser fechado a qualquer hora, porque a loja não tem horário fixo. O corte das 18h30 do documento de passagem não se aplica.
+- Ausentes: troca de senha pelo aplicativo (no servidor, use `implantacao/trocar-senha.sh`) e limpeza da tabela `Operacao`, que só cresce.
 - O verificador diário de inadimplência percorre todas as dívidas vencidas, inclusive quitadas, a cada 15 minutos.
 - `npm audit` aponta falhas apenas em ferramentas de build (CLI do Prisma e do Expo). A correção exige versões principais novas.

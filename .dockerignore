@@ -1,0 +1,6 @@
+*
+!backend/package.json
+!backend/package-lock.json
+!backend/tsconfig*.json
+!backend/prisma
+!backend/src

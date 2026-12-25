@@ -1,20 +1,22 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { SeletorDia } from './agenda';
-import { Botao, Campo, Erro, Estado, Texto, cores, estilo, useDados, useEnvio } from './ui';
-import formatos from './formatos.cjs';
+import { Botao, Campo, Erro, Estado, Texto, cores, estilo, useDados, useEnvio, type Recurso } from './ui';
+import { dataHora, reais, local } from './formatos';
+import type { BalancoSemanal, Contexto, Fechamento, Pagina, Paginas, PreviaFechamento, PropsTela, ResumoPeriodo } from './tipos';
 
-const { dataHora, reais, local } = formatos;
 const hoje = () => local().slice(0, 10);
-const exibirDia = data => data.split('-').reverse().join('/');
-function deslocar(data, dias) {
+const exibirDia = (data: string): string => data.split('-').reverse().join('/');
+function deslocar(data: string, dias: number): string {
   const d = new Date(data + 'T12:00:00Z');
   d.setUTCDate(d.getUTCDate() + dias);
   return d.toISOString().slice(0, 10);
 }
 
-export function Paginacao({ recurso, pagina, mudarPagina }) {
-  const { total, limite } = recurso.dados ?? {};
+interface PropsPaginacao { recurso: Recurso<Pagina<unknown>>; pagina: number; mudarPagina: (pagina: number) => void }
+
+export function Paginacao({ recurso, pagina, mudarPagina }: PropsPaginacao) {
+  const { total = 0, limite = 0 } = recurso.dados ?? {};
   if (!total || total <= limite) return null;
   return <View style={estilo.linha}>
     <Botao titulo="Anterior" tipo="leve" disabled={pagina === 1} onPress={() => mudarPagina(pagina - 1)} />
@@ -23,8 +25,8 @@ export function Paginacao({ recurso, pagina, mudarPagina }) {
   </View>;
 }
 
-export function Gestao({ app }) {
-  const recurso = useDados(app.requisitar, '/gestao/fechamentos/' + hoje() + '/previa', app.versao);
+export function Gestao({ app }: PropsTela) {
+  const recurso = useDados<PreviaFechamento>(app.requisitar, '/gestao/fechamentos/' + hoje() + '/previa', app.versao);
   return <ScrollView contentContainerStyle={estilo.pagina}>
     <Estado recurso={recurso}>
       {recurso.dados && <View style={estilo.painel}>
@@ -42,7 +44,7 @@ export function Gestao({ app }) {
   </ScrollView>;
 }
 
-function Indicadores({ resumo }) {
+function Indicadores({ resumo }: { resumo: ResumoPeriodo }) {
   return <>
     <View style={estilo.painel}>
       <Text style={estilo.subtitulo}>Serviços entregues</Text>
@@ -74,7 +76,7 @@ function Indicadores({ resumo }) {
   </>;
 }
 
-function Entregas({ app, itens }) {
+function Entregas({ app, itens }: { app: Contexto; itens: ResumoPeriodo['detalhes'] }) {
   if (!itens.length) return <Texto suave>Nenhuma entrega registrada no período.</Texto>;
   return itens.map(item => <View key={item.id} style={estilo.painel}>
     <Text style={estilo.subtitulo}>{item.animal.nome} · {item.animal.cliente.nome}</Text>
@@ -85,28 +87,28 @@ function Entregas({ app, itens }) {
   </View>);
 }
 
-function Barra({ valor, maximo, cor }) {
+function Barra({ valor, maximo, cor }: { valor: number; maximo: number; cor: string }) {
   const largura = Math.abs(valor) / maximo * 50;
   return <View accessible={false} style={{ height: 7, borderRadius: 4, backgroundColor: cores.fundo }}>
     <View style={{ position: 'absolute', left: '50%', width: 1, height: 7, backgroundColor: cores.suave }} />
-    <View style={{ position: 'absolute', left: (valor < 0 ? 50 - largura : 50) + '%',
-      width: largura + '%', height: 7, borderRadius: 4, backgroundColor: cor }} />
+    <View style={{ position: 'absolute', left: `${valor < 0 ? 50 - largura : 50}%`,
+      width: `${largura}%`, height: 7, borderRadius: 4, backgroundColor: cor }} />
   </View>;
 }
 
-export function Balanco({ app }) {
+export function Balanco({ app }: PropsTela) {
   const [dia, mudarDia] = useState(hoje);
-  const [selecionado, selecionar] = useState(null);
-  const recurso = useDados(app.requisitar, '/gestao/balanco-semanal?data=' + dia, app.versao);
+  const [selecionado, selecionar] = useState<string | null>(null);
+  const recurso = useDados<BalancoSemanal>(app.requisitar, '/gestao/balanco-semanal?data=' + dia, app.versao);
   const dados = recurso.dados;
   const escala = Math.max(1, ...(dados?.serie ?? []).flatMap(item => [Math.abs(Number(item.caixa.liquido)), Math.abs(Number(item.faturado))]));
-  const escolher = data => { selecionar(null); if (data <= hoje()) mudarDia(data); };
+  const escolher = (data: string) => { selecionar(null); if (data <= hoje()) mudarDia(data); };
   return <>
     <View style={estilo.linha}>
       <Botao titulo="Semana anterior" tipo="leve" onPress={() => escolher(deslocar(dia, -7))} />
       <Botao titulo="Semana atual" tipo="leve" onPress={() => escolher(hoje())} />
       <Botao titulo="Próxima semana" tipo="leve" disabled={!dados || deslocar(dados.inicio, 7) > hoje()}
-        onPress={() => escolher(deslocar(dados.inicio, 7))} />
+        onPress={() => dados && escolher(deslocar(dados.inicio, 7))} />
     </View>
     <SeletorDia dia={dia} mudarDia={escolher} />
     <Estado recurso={recurso}>
@@ -138,7 +140,7 @@ export function Balanco({ app }) {
   </>;
 }
 
-function ResumoDiario({ resumo, app }) {
+function ResumoDiario({ resumo, app }: { resumo: ResumoPeriodo; app: Contexto }) {
   return <>
     <View style={estilo.painel}>
       <Text style={estilo.subtitulo}>Operação</Text>
@@ -152,13 +154,14 @@ function ResumoDiario({ resumo, app }) {
   </>;
 }
 
-export function FecharDia({ app, dia }) {
+export function FecharDia({ app, dia }: PropsTela & Paginas['fechar']) {
   const rota = '/gestao/fechamentos/' + dia;
-  const recurso = useDados(app.requisitar, rota + '/previa', app.versao);
+  const recurso = useDados<PreviaFechamento>(app.requisitar, rota + '/previa', app.versao);
   const envio = useEnvio(app.requisitar);
   const previa = recurso.dados;
-  const [salvo, salvar] = useState(null);
+  const [salvo, salvar] = useState<Fechamento | null>(null);
   const confirmado = salvo && (!previa || salvo.hash === previa.hash) ? salvo : null;
+  const revisao = confirmado ?? previa?.ultimo;
   return <>
     <Text style={estilo.subtitulo}>{exibirDia(dia)}</Text>
     <Erro mensagem={envio.erro} />
@@ -166,12 +169,12 @@ export function FecharDia({ app, dia }) {
       {previa && <>
         <Texto suave>{previa.retroativo ? 'Reconstrução com os registros disponíveis até o fim do dia.' : 'Prévia até ' + dataHora(previa.corteEm)}</Texto>
         {previa.desatualizado && <Texto>Há alterações após o fechamento.</Texto>}
-        {(confirmado || previa.ultimo) && <Texto>Revisão {(confirmado ?? previa.ultimo).revisao} · emitida em {dataHora((confirmado ?? previa.ultimo).geradoEm)}</Texto>}
+        {revisao && <Texto>Revisão {revisao.revisao} · emitida em {dataHora(revisao.geradoEm)}</Texto>}
         {(!previa.ultimo || previa.desatualizado) && <>
           {previa.resumo.pendentes.length > 0 && <Texto>Há animais pendentes de entrega. Você pode fechar o dia com essas pendências.</Texto>}
           <Botao titulo={previa.ultimo ? 'Confirmar nova revisão' : previa.retroativo ? 'Confirmar fechamento retroativo' : 'Confirmar fechamento'}
             disabled={envio.ocupado} onPress={() => envio.executar(async enviar => {
-              const registro = await enviar(rota, 'POST', { hash: previa.hash, confirmar: true }, true);
+              const registro = await enviar<Fechamento>(rota, 'POST', { hash: previa.hash, confirmar: true }, true);
               salvar(registro);
               app.atualizar();
             })} />
@@ -179,20 +182,20 @@ export function FecharDia({ app, dia }) {
         <Botao titulo="Atualizar prévia" tipo="leve" disabled={envio.ocupado} onPress={recurso.recarregar} />
         <Botao titulo="Transportes do dia" tipo="leve" onPress={() => app.abrir('transportesDia', 'Transportes do dia', { dia })} />
         <Botao titulo="Ver revisões" tipo="leve" onPress={() => app.abrir('fechamentos', 'Revisões do dia', { dia })} />
-        {app.verOperacional && <Botao titulo="Abrir operacional" tipo="leve" onPress={() => app.verOperacional(dia)} />}
+        {app.verOperacional && <Botao titulo="Abrir operacional" tipo="leve" onPress={() => app.verOperacional?.(dia)} />}
         <ResumoDiario app={app} resumo={confirmado?.resumo ?? (!previa.desatualizado ? previa.ultimo?.resumo : null) ?? previa.resumo} />
       </>}
     </Estado>
   </>;
 }
 
-export function Fechamentos({ app, dia }) {
+export function Fechamentos({ app, dia }: PropsTela & Paginas['fechamentos']) {
   const [pagina, mudarPagina] = useState(1);
   const [inicio, mudarInicio] = useState('');
   const [fim, mudarFim] = useState('');
   const [filtro, definirFiltro] = useState('');
-  const [revisao, selecionar] = useState(null);
-  const recurso = useDados(app.requisitar, '/gestao/fechamentos' + (dia ? '/' + dia : '') + '?pagina=' + pagina + filtro, app.versao);
+  const [revisao, selecionar] = useState<Fechamento | null>(null);
+  const recurso = useDados<Pagina<Fechamento>>(app.requisitar, '/gestao/fechamentos' + (dia ? '/' + dia : '') + '?pagina=' + pagina + filtro, app.versao);
   if (revisao) return <>
     <Botao titulo="Voltar às revisões" tipo="leve" onPress={() => selecionar(null)} />
     <Texto>Revisão {revisao.revisao} · {dataHora(revisao.geradoEm)} · corte {dataHora(revisao.corteEm)}</Texto>

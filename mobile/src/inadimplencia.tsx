@@ -1,13 +1,16 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { View } from 'react-native';
 import { Botao, Campo, Erro, Estado, Texto, estilo, useDados, useEnvio } from './ui';
-import formatos from './formatos.cjs';
+import { reais, dataHora } from './formatos';
+import type { Alerta, Cursor, FaixaAtraso, Paginas, PropsTela, RelatorioAtraso, RelatorioDiario } from './tipos';
 
-const { reais, dataHora } = formatos;
-const filtros = [['VENCIDO', 'Vencido'], ['INADIMPLENTE', '7 dias ou mais'], ['A_VENCER', 'A vencer'], ['QUITADO', 'Quitado']];
-const dataBR = data => data.slice(0, 10).split('-').reverse().join('/');
+const filtros: [string, string][] = [['VENCIDO', 'Vencido'], ['INADIMPLENTE', '7 dias ou mais'], ['A_VENCER', 'A vencer'], ['QUITADO', 'Quitado']];
+const faixas: [FaixaAtraso, string][] = [
+  ['receber', 'A receber'], ['aVencer', 'A vencer'], ['vencido', 'Vencido'], ['inadimplente', '7 dias ou mais']
+];
+const dataBR = (data: string): string => data.slice(0, 10).split('-').reverse().join('/');
 
-export function Inadimplencia({ app, id, data }) {
+export function Inadimplencia({ app, id, data }: PropsTela & Paginas['inadimplencia']) {
   const [filtro, definirFiltro] = useState(id ? '' : 'VENCIDO');
   const [busca, definirBusca] = useState('');
   const [pagina, definirPagina] = useState(1);
@@ -16,7 +19,7 @@ export function Inadimplencia({ app, id, data }) {
   const rota = '/gestao/inadimplencia' + (id ? '/clientes/' + id : '') + '?pagina=' + pagina +
     (data ? '&data=' + data : '') + (filtro ? '&filtro=' + filtro : '') + (faixa ? '&faixa=' + encodeURIComponent(faixa) : '') +
     '&ordem=' + ordem + (busca.trim() ? '&busca=' + encodeURIComponent(busca.trim()) : '');
-  const recurso = useDados(app.requisitar, rota, app.versao);
+  const recurso = useDados<RelatorioAtraso>(app.requisitar, rota, app.versao);
   const dados = recurso.dados;
   return <>
     {!id && <>
@@ -72,22 +75,24 @@ export function Inadimplencia({ app, id, data }) {
   </>;
 }
 
-export function RelatoriosInadimplencia({ app }) {
-  const [cursores, definirCursores] = useState([null]);
-  const [selecionado, selecionar] = useState(null);
-  const detalhe = useDados(app.requisitar, selecionado && '/gestao/inadimplencia/relatorios/' +
+export function RelatoriosInadimplencia({ app }: PropsTela) {
+  const [cursores, definirCursores] = useState<(Cursor | null)[]>([null]);
+  const [selecionado, selecionar] = useState<RelatorioDiario | null>(null);
+  const detalhe = useDados<RelatorioDiario>(app.requisitar, selecionado && '/gestao/inadimplencia/relatorios/' +
     selecionado.dataLocal.slice(0, 10) + '?' + new URLSearchParams({ versao: selecionado.versaoPolitica }), app.versao);
   const cursor = cursores.at(-1);
   const query = new URLSearchParams({ formato: 'cursor',
     ...(cursor && { antes: cursor.data, versao: cursor.versao }) });
-  const recurso = useDados(app.requisitar, '/gestao/inadimplencia/relatorios?' + query, app.versao);
+  const recurso = useDados<{ itens: RelatorioDiario[]; proximo: Cursor | null }>(app.requisitar, '/gestao/inadimplencia/relatorios?' + query, app.versao);
+  const proximo = recurso.dados?.proximo;
+  const salvo = detalhe.dados;
   if (selecionado) return <>
     <Botao titulo="Voltar ao histórico" tipo="leve" onPress={() => selecionar(null)} />
     <Estado recurso={detalhe}>
-      {detalhe.dados && <>
-        <Texto>{dataBR(detalhe.dados.dataLocal)} · Corte {dataHora(detalhe.dados.corte)}</Texto>
-        {Object.entries({ receber: 'A receber', aVencer: 'A vencer', vencido: 'Vencido', inadimplente: '7 dias ou mais' })
-          .map(([chave, rotulo]) => <Texto key={chave}>{rotulo} · {reais(detalhe.dados.resumo[chave].saldo)} · {detalhe.dados.resumo[chave].clientes} clientes</Texto>)}
+      {salvo && <>
+        <Texto>{dataBR(salvo.dataLocal)} · Corte {dataHora(salvo.corte)}</Texto>
+        {faixas.map(([chave, rotulo]) =>
+          <Texto key={chave}>{rotulo} · {reais(salvo.resumo[chave].saldo)} · {salvo.resumo[chave].clientes} clientes</Texto>)}
       </>}
     </Estado>
   </>;
@@ -104,16 +109,16 @@ export function RelatoriosInadimplencia({ app }) {
     <View style={estilo.linha}>
       <Botao titulo="Anterior" tipo="leve" disabled={!cursor}
         onPress={() => definirCursores(cursores.slice(0, -1))} />
-      <Botao titulo="Próxima" tipo="leve" disabled={!recurso.dados?.proximo}
-        onPress={() => definirCursores([...cursores, recurso.dados.proximo])} />
+      <Botao titulo="Próxima" tipo="leve" disabled={!proximo}
+        onPress={() => proximo && definirCursores([...cursores, proximo])} />
       <Botao titulo="Atualizar" tipo="leve" onPress={recurso.recarregar} />
     </View>
   </>;
 }
 
-export function Notificacoes({ app }) {
+export function Notificacoes({ app }: PropsTela) {
   const [pagina, definirPagina] = useState(1);
-  const recurso = useDados(app.requisitar, '/notificacoes?pagina=' + pagina, app.versao);
+  const recurso = useDados<{ itens: Alerta[]; totalNaoLidas: number }>(app.requisitar, '/notificacoes?pagina=' + pagina, app.versao);
   const envio = useEnvio(app.requisitar);
   return <>
     <Erro mensagem={envio.erro} />

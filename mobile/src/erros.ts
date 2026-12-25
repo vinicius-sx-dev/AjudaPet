@@ -1,17 +1,23 @@
 const inesperado = 'Não foi possível concluir esta ação agora. Tente novamente. Se o problema continuar, fale com o suporte.';
 
+interface DadosErro { status?: number; campo?: string; requestId?: string }
+export interface RespostaErro { codigo?: string; mensagem?: string; requestId?: string; detalhes?: { campo?: string; tipo?: string } }
+
 class ErroVisivel extends Error {
-  constructor(mensagem, dados) {
+  status?: number;
+  campo?: string;
+  requestId?: string;
+  constructor(mensagem: string, dados?: DadosErro) {
     super(mensagem);
     Object.assign(this, dados);
   }
 }
 
-function mensagemDaFalha(erro) {
+function mensagemDaFalha(erro: unknown): string {
   return erro instanceof ErroVisivel ? erro.message : inesperado;
 }
 
-const codigos = {
+const codigos: Record<string, string> = {
   AGENDA_ATUALIZADA: 'A agenda foi atualizada. Confira os horários e tente mover novamente.',
   BLOCO_PROTEGIDO: 'Um dos horários contém um atendimento finalizado e não pode ser movido.',
   TROCA_SEM_ESPACO: 'Um dos blocos não cabe no espaço disponível. Ajuste os horários antes de trocar.'
@@ -19,7 +25,7 @@ const codigos = {
 
 // A API V3 usa CONFLITO e ENTRADA_INVALIDA para causas distintas. Aceitamos aqui
 // apenas mensagens conhecidas desse contrato; qualquer outra recebe o texto por status.
-const mensagensV3 = {
+const mensagensV3: Record<string, string> = {
   'O intervalo se sobrepõe a um bloco da agenda.': 'Esse horário já está ocupado. Escolha outro intervalo ou adicione o animal ao bloco existente.',
   'O bloco contém atendimento entregue.': codigos.BLOCO_PROTEGIDO,
   'Este animal já está no bloco selecionado.': 'Este animal já está neste horário.',
@@ -47,7 +53,7 @@ const mensagensV3 = {
   'Data inválida.': 'Informe uma data válida.'
 };
 
-const campos = {
+const campos: Record<string, string> = {
   nome: 'o nome', telefone: 'o WhatsApp com DDI e DDD', endereco: 'o endereço', porte: 'o porte',
   raca: 'a raça', motivo: 'o motivo da correção', observacoes: 'as observações', login: 'o identificador',
   senha: 'a senha', inicio: 'a data e hora de início', fim: 'a data e hora de término',
@@ -56,18 +62,19 @@ const campos = {
   animalId: 'o animal', blocoHorarioId: 'o horário'
 };
 
-function erroHttp(status, rota, token, resposta) {
+function erroHttp(status: number, rota: string, token?: string | null, resposta?: RespostaErro): ErroVisivel {
   let mensagem = inesperado;
-  let campo;
-  const mensagensMapas = {
+  let campo: string | undefined;
+  const mensagensMapas: Record<string, string> = {
     MAPAS_SEM_CONFIGURACAO: 'O Google Maps ainda não foi configurado neste servidor.',
     MAPAS_INDISPONIVEL: 'O Google Maps está indisponível. Tente novamente em instantes.',
     MAPAS_LIMITE: 'O limite de uso do Google Maps foi atingido. Os fluxos operacionais continuam disponíveis.',
     MAPAS_SEM_ROTA: 'Não há um trajeto de carro para essas paradas. Revise os endereços ou desmarque uma parada.',
     MAPAS_MUITOS_PETS: 'Divida os atendimentos em rotas menores, com até 250 pets.'
   };
-  if (Object.hasOwn(mensagensMapas, resposta?.codigo)) {
-    mensagem = mensagensMapas[resposta.codigo];
+  const codigo = resposta?.codigo ?? '';
+  if (Object.hasOwn(mensagensMapas, codigo)) {
+    mensagem = mensagensMapas[codigo];
   } else if (status === 401) {
     mensagem = token ? 'Sua sessão expirou. Entre novamente para continuar.' : 'Usuário ou senha incorretos. Confira os dados e tente novamente.';
   } else if (status === 403) {
@@ -75,17 +82,17 @@ function erroHttp(status, rota, token, resposta) {
   } else if (status === 404) {
     mensagem = 'Este registro não está mais disponível. Atualize a tela e tente novamente.';
   } else if (status === 409 || status === 422) {
-    const { codigo, mensagem: original, detalhes } = resposta ?? {};
+    const { mensagem: original = '', detalhes } = resposta ?? {};
     campo = detalhes?.campo;
-    if (detalhes?.tipo === 'custom' && typeof original === 'string' && original.endsWith('O fim deve ser posterior ao início.')) {
+    if (detalhes?.tipo === 'custom' && original.endsWith('O fim deve ser posterior ao início.')) {
       campo = 'fim';
       mensagem = 'O horário de término precisa ser depois do horário de início.';
     } else if (Object.hasOwn(codigos, codigo)) {
       mensagem = codigos[codigo];
     } else if (Object.hasOwn(mensagensV3, original)) {
       mensagem = mensagensV3[original];
-    } else if (status === 422 && Object.hasOwn(campos, campo)) {
-      mensagem = detalhes.tipo === 'too_small' ? `Informe ${campos[campo]}.` : `Confira ${campos[campo]} e tente novamente.`;
+    } else if (status === 422 && campo && Object.hasOwn(campos, campo)) {
+      mensagem = detalhes?.tipo === 'too_small' ? `Informe ${campos[campo]}.` : `Confira ${campos[campo]} e tente novamente.`;
     } else if (status === 422) {
       mensagem = 'Confira os dados informados e tente novamente.';
     } else {
@@ -99,4 +106,4 @@ function erroHttp(status, rota, token, resposta) {
   return new ErroVisivel(mensagem, { status, campo, requestId: resposta?.requestId });
 }
 
-module.exports = { ErroVisivel, mensagemDaFalha, erroHttp };
+export { ErroVisivel, mensagemDaFalha, erroHttp };

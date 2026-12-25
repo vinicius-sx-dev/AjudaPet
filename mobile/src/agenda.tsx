@@ -1,21 +1,29 @@
 import { useFeedback } from './feedback';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Alert, Animated, AppState, PanResponder, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
+import {
+  AccessibilityInfo, Alert, Animated, AppState, PanResponder, Platform, Pressable, ScrollView, Text, View,
+  type LayoutRectangle, type ViewStyle
+} from 'react-native';
 import { Botao, Campo, Erro, Estado, Texto, cores, estilo, useDados, useEnvio } from './ui';
-import formatos from './formatos.cjs';
-import alvosAgenda from './alvosAgenda.cjs';
+import { local, instante, dataBR, dataHora, reais, situacao } from './formatos';
+import { datasDosAlvos, intencao, type Alvo, type Arraste, type Intencao } from './alvosAgenda';
+import type { Atendimento, AtendimentoOperacional, Bloco, Conflito, Modalidade, PropsAba, Status } from './tipos';
 
-const { datasDosAlvos, intencao } = alvosAgenda;
+interface Toque { x: number; y: number }
+// O arraste ganha caixa e pega depois que a janela é medida.
+type Origem = Arraste & { intencoes: Map<string, Intencao>; caixa?: LayoutRectangle; pega?: Toque; solto?: boolean };
+type OrigemMedida = Origem & { caixa: LayoutRectangle };
+type Resultado = Intencao & { alvo?: Alvo; caixa?: LayoutRectangle };
+type Movimento = { dia: string; item: Atendimento; destino: number };
 
-const { local, instante, dataBR, dataHora, reais, situacao } = formatos;
-const estados = [['AGUARDANDO', 'Aguardando'], ['RECEBIDO', 'Recebidos'], ['ENTREGUE', 'Entregues']];
-const transporte = valor => valor === 'PETSHOP' ? 'Petshop' : 'Proprietário';
+const estados: [Status, string][] = [['AGUARDANDO', 'Aguardando'], ['RECEBIDO', 'Recebidos'], ['ENTREGUE', 'Entregues']];
+const transporte = (valor: Modalidade): string => valor === 'PETSHOP' ? 'Petshop' : 'Proprietário';
 
-export function SeletorDia({ dia, mudarDia }) {
+export function SeletorDia({ dia, mudarDia }: Omit<PropsAba, 'app'>) {
   const [entrada, setEntrada] = useState(dia);
   const [erro, setErro] = useState('');
   useEffect(() => { setEntrada(dia); }, [dia]);
-  function escolher(valor) {
+  function escolher(valor: string) {
     try {
       const formato = valor.includes('/') ? valor.split('/').reverse().join('-') : valor;
       instante(formato + ' 12:00');
@@ -25,7 +33,7 @@ export function SeletorDia({ dia, mudarDia }) {
       setErro('Informe uma data válida como DD/MM/AAAA ou AAAA-MM-DD.');
     }
   }
-  function mover(delta) {
+  function mover(delta: number) {
     const data = new Date(dia + 'T12:00:00Z');
     data.setUTCDate(data.getUTCDate() + delta);
     escolher(data.toISOString().slice(0, 10));
@@ -45,17 +53,23 @@ export function SeletorDia({ dia, mudarDia }) {
   </View>;
 }
 
-function Alca({ rotulo, arraste, aoIniciar, aoMover, aoSoltar, cancelar, desabilitada, epoca, visual }) {
-  const atual = useRef({});
-  const espera = useRef(null);
+interface AcoesAlca {
+  aoIniciar: (arraste: Arraste, toque: Toque) => void; aoMover: (toque: Toque) => void; aoSoltar: (toque: Toque) => void;
+  cancelar: () => void; desabilitada: boolean; epoca: RefObject<number>;
+}
+
+function Alca({ rotulo, arraste, aoIniciar, aoMover, aoSoltar, cancelar, desabilitada, epoca, visual }:
+  AcoesAlca & { rotulo: string; arraste: Arraste; visual: boolean }) {
+  const atual = useRef({ arraste, aoIniciar, aoMover, aoSoltar, cancelar, desabilitada });
+  const espera = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   atual.current = { arraste, aoIniciar, aoMover, aoSoltar, cancelar, desabilitada };
   const responder = useMemo(() => {
     let ativado = false;
-    let toque;
-    let ultimo;
+    let toque: Toque = { x: 0, y: 0 };
+    let ultimo: Toque = toque;
     function limpar() {
       clearTimeout(espera.current);
-      espera.current = null;
+      espera.current = undefined;
       const estavaAtivo = ativado;
       ativado = false;
       return estavaAtivo;
@@ -69,7 +83,7 @@ function Alca({ rotulo, arraste, aoIniciar, aoMover, aoSoltar, cancelar, desabil
         ultimo = toque;
         const geracao = epoca.current;
         espera.current = setTimeout(() => {
-          espera.current = null;
+          espera.current = undefined;
           if (atual.current.desabilitada || geracao !== epoca.current) return;
           ativado = true;
           atual.current.aoIniciar(atual.current.arraste, toque);
@@ -97,13 +111,15 @@ function Alca({ rotulo, arraste, aoIniciar, aoMover, aoSoltar, cancelar, desabil
     });
   }, []);
   useEffect(() => () => clearTimeout(espera.current), []);
-  return <View {...(visual ? {} : responder.panHandlers)} style={[estilo.botao, { backgroundColor: cores.marcaClara }, Platform.OS === 'web' && { touchAction: 'none' }]}
+  return <View {...(visual ? {} : responder.panHandlers)} style={[estilo.botao, { backgroundColor: cores.marcaClara }, Platform.OS === 'web' && ({ touchAction: 'none' } as ViewStyle)]}
     accessibilityLabel={rotulo} accessibilityHint="Pressione e segure para mover" accessible>
     <Text style={{ color: cores.marcaPressionada, fontWeight: '700' }}>↕ {rotulo}</Text>
   </View>;
 }
 
-function CartaoFlutuante({ arraste, posicao, elevacao, reduzido, children }) {
+function CartaoFlutuante({ arraste, posicao, elevacao, reduzido, children }: {
+  arraste: OrigemMedida; posicao: Animated.ValueXY; elevacao: Animated.Value; reduzido: boolean; children: ReactNode;
+}) {
   return <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
     style={[estilo.painel, {
       position: 'absolute', left: 0, top: 0, zIndex: 10, elevation: 10, width: arraste.caixa.width,
@@ -115,7 +131,7 @@ function CartaoFlutuante({ arraste, posicao, elevacao, reduzido, children }) {
   >{children}</Animated.View>;
 }
 
-export function CartaoAnimal({ item }) {
+export function CartaoAnimal({ item }: { item: Atendimento }) {
   const ambar = item.statusOperacional === 'AGUARDANDO';
   const verde = item.statusOperacional === 'ENTREGUE';
   return <>
@@ -131,11 +147,11 @@ export function CartaoAnimal({ item }) {
   </>;
 }
 
-export function Agenda({ app, dia, mudarDia }) {
+export function Agenda({ app, dia, mudarDia }: PropsAba) {
   const dataAtual = local().slice(0, 10);
   const diasAdiante = Math.round((Date.parse(dia) - Date.parse(dataAtual)) / 86400000);
   const precisaSincronizar = diasAdiante >= 30 && diasAdiante <= 365;
-  const [sincronizado, sincronizar] = useState(null);
+  const [sincronizado, sincronizar] = useState<string | null>(null);
   const pronto = !precisaSincronizar || sincronizado === dia;
   const envioSync = useEnvio(app.requisitar);
   useEffect(() => {
@@ -145,24 +161,24 @@ export function Agenda({ app, dia, mudarDia }) {
       sincronizar(dia);
     });
   }, [dia, precisaSincronizar]);
-  const recurso = useDados(app.requisitar, pronto ? '/agenda?data=' + dia : null, app.versao);
-  const conflitos = useDados(app.requisitar, pronto ? '/recorrencias/conflitos?data=' + dia : null, app.versao);
+  const recurso = useDados<Bloco[]>(app.requisitar, pronto ? '/agenda?data=' + dia : null, app.versao);
+  const conflitos = useDados<Conflito[]>(app.requisitar, pronto ? '/recorrencias/conflitos?data=' + dia : null, app.versao);
   const envio = useEnvio(app.requisitar);
   const { emitir } = useFeedback();
-  const [arraste, definirArraste] = useState(null);
-  const [hover, definirHover] = useState(null);
+  const [arraste, definirArraste] = useState<OrigemMedida | null>(null);
+  const [hover, definirHover] = useState<Resultado | null>(null);
   const [erroArraste, definirErro] = useState('');
   const [salvando, definirSalvando] = useState(false);
-  const [movimento, definirMovimento] = useState(null);
+  const [movimento, definirMovimento] = useState<Movimento | null>(null);
   const [reduzido, definirReduzido] = useState(false);
-  const atual = useRef(null);
-  const destaqueAtual = useRef(null);
-  const lista = useRef(null);
-  const janela = useRef(null);
+  const atual = useRef<Origem | null>(null);
+  const destaqueAtual = useRef<Resultado | null>(null);
+  const lista = useRef<ComponentRef<typeof ScrollView>>(null);
+  const janela = useRef<ComponentRef<typeof View>>(null);
   const medida = useRef({ x: 0, y: 0, largura: 0, altura: 0, conteudo: 0 });
   const posicao = useRef(0);
-  const posicoes = useRef({});
-  const dedo = useRef(null);
+  const posicoes = useRef<Record<string, LayoutRectangle | undefined>>({});
+  const dedo = useRef<Toque | null>(null);
   const flutuante = useRef(new Animated.ValueXY()).current;
   const elevacao = useRef(new Animated.Value(1)).current;
   const acomodacao = useRef(new Animated.Value(0)).current;
@@ -182,7 +198,7 @@ export function Agenda({ app, dia, mudarDia }) {
   }, [pronto, recurso.dados, movimento, dia]);
   const alvos = useMemo(() => blocos ? datasDosAlvos(blocos, dia) : [], [blocos, dia]);
 
-  function destinoEm(ponto, origem) {
+  function destinoEm(ponto: Toque, origem: Origem): Resultado {
     const { x, y, largura, altura } = medida.current;
     const px = ponto.x - x;
     const py = ponto.y - y + posicao.current;
@@ -191,8 +207,8 @@ export function Agenda({ app, dia, mudarDia }) {
       const caixa = posicoes.current[id];
       return caixa && px >= caixa.x && px < caixa.x + caixa.width && py >= caixa.y && py < caixa.y + caixa.height;
     });
-    if (!alvo) return {};
-    const caixa = posicoes.current[alvo.id];
+    const caixa = alvo && posicoes.current[alvo.id];
+    if (!alvo || !caixa || !blocos) return {};
     const margem = Math.min(18, caixa.height * 0.15);
     const centro = px >= caixa.x + margem && px < caixa.x + caixa.width - margem
       && py >= caixa.y + margem && py < caixa.y + caixa.height - margem;
@@ -203,30 +219,30 @@ export function Agenda({ app, dia, mudarDia }) {
     return { alvo, caixa, ...origem.intencoes.get(chave) };
   }
 
-  function destacar(resultado) {
+  function destacar(resultado: Resultado) {
     const anterior = destaqueAtual.current;
     if (anterior?.alvo?.id === resultado.alvo?.id && anterior?.texto === resultado.texto) return;
     destaqueAtual.current = resultado;
     definirHover(resultado);
   }
 
-  function mover(ponto) {
+  function mover(ponto: Toque) {
     const origem = atual.current;
     if (!origem || origem.solto) return;
     dedo.current = ponto;
-    if (!origem.caixa) return;
+    if (!origem.caixa || !origem.pega) return;
     const { x, y } = medida.current;
     flutuante.setValue({ x: ponto.x - x - origem.pega.x, y: ponto.y - y - origem.pega.y });
     destacar(destinoEm(ponto, origem));
   }
 
-  function iniciar(info, ponto) {
+  function iniciar(info: Arraste, ponto: Toque) {
     if (atual.current || salvando || envio.ocupado) return;
     const caixaPai = posicoes.current[info.pai ?? info.id];
     const caixaItem = posicoes.current[info.id];
     const interno = info.pai ? posicoes.current[info.pai + '-interno'] : null;
     if (!caixaPai || !caixaItem || (info.pai && !interno)) return;
-    const origem = { ...info, intencoes: new Map() };
+    const origem: Origem = { ...info, intencoes: new Map() };
     atual.current = origem;
     dedo.current = ponto;
     definirErro('');
@@ -235,14 +251,14 @@ export function Agenda({ app, dia, mudarDia }) {
       medida.current = { ...medida.current, x, y, largura, altura };
       const caixa = {
         ...caixaItem,
-        x: info.pai ? caixaPai.x + interno.x + caixaItem.x : caixaItem.x,
-        y: info.pai ? caixaPai.y + interno.y + caixaItem.y : caixaItem.y
+        x: interno ? caixaPai.x + interno.x + caixaItem.x : caixaItem.x,
+        y: interno ? caixaPai.y + interno.y + caixaItem.y : caixaItem.y
       };
       origem.caixa = caixa;
       origem.pega = { x: ponto.x - x - caixa.x, y: ponto.y - y - caixa.y + posicao.current };
       elevacao.setValue(1);
-      mover(dedo.current);
-      definirArraste(origem);
+      mover(dedo.current ?? ponto);
+      definirArraste({ ...origem, caixa });
       if (!reduzido) Animated.timing(elevacao, { toValue: 1.03, duration: 140, useNativeDriver: true }).start();
     });
   }
@@ -255,7 +271,7 @@ export function Agenda({ app, dia, mudarDia }) {
     definirHover(null);
   }
 
-  function encaixar(origem, caixa, concluir) {
+  function encaixar(origem: Origem, caixa: LayoutRectangle, concluir?: () => void) {
     origem.solto = true;
     dedo.current = null;
     Animated.parallel([
@@ -329,7 +345,7 @@ export function Agenda({ app, dia, mudarDia }) {
     return () => animacao.stop();
   }, [destino, hover?.acao, acomodacao, reduzido]);
 
-  function soltar(ponto) {
+  function soltar(ponto: Toque) {
     const origem = atual.current;
     if (origem?.solto) return;
     if (!origem?.caixa) return limpar();
@@ -338,9 +354,10 @@ export function Agenda({ app, dia, mudarDia }) {
       definirErro(resultado.texto ?? '');
       return cancelar();
     }
-    const { caixa, alvo, acao, esperados, adjacentes } = resultado;
+    const { caixa, alvo, acao, esperados = [], adjacentes } = resultado;
+    if (!caixa || !alvo) return cancelar();
     encaixar(origem, caixa, () => {
-      if (acao === 'livre') {
+      if (!alvo.bloco) {
         const inicioLivre = local(alvo.inicio);
         if (origem.tipo === 'bloco') {
           app.abrir('bloco', 'Mover bloco', { bloco: origem.bloco, dia, arrasteInicio: inicioLivre });
@@ -351,7 +368,9 @@ export function Agenda({ app, dia, mudarDia }) {
       }
       emitir('encaixe');
       definirSalvando(true);
-      if (acao !== 'troca') definirMovimento({ dia, item: origem.item, destino: alvo.bloco.id });
+      const { bloco } = alvo;
+      const { item } = origem;
+      if (item) definirMovimento({ dia, item, destino: bloco.id });
       void envio.executar(async enviar => {
         try {
           if (acao === 'troca') {
@@ -361,9 +380,9 @@ export function Agenda({ app, dia, mudarDia }) {
                 id, inicio, fim, atendimentos: atendimentos.map(({ id, statusOperacional }) => ({ id, statusOperacional }))
               }))
             });
-          } else {
-            await enviar('/atendimentos/' + origem.item.id, 'PATCH', {
-              blocoHorarioId: alvo.bloco.id, revisaoEsperada: origem.item.updatedAt
+          } else if (item) {
+            await enviar('/atendimentos/' + item.id, 'PATCH', {
+              blocoHorarioId: bloco.id, revisaoEsperada: item.updatedAt
             });
           }
           emitir('sucesso');
@@ -380,7 +399,7 @@ export function Agenda({ app, dia, mudarDia }) {
     });
   }
 
-  function excluir(rota, titulo) {
+  function excluir(rota: string, titulo: string) {
     Alert.alert(titulo, 'Confirma a remoção?', [
       { text: 'Voltar', style: 'cancel' },
       { text: 'Remover', style: 'destructive', onPress: () => envio.executar(async enviar => {
@@ -390,22 +409,22 @@ export function Agenda({ app, dia, mudarDia }) {
     ]);
   }
 
-  const alca = { aoIniciar: iniciar, aoMover: mover, aoSoltar: soltar, cancelar, epoca, desabilitada: envio.ocupado || salvando };
-  function conteudoAnimal(item, bloco, visual) {
+  const alca: AcoesAlca = { aoIniciar: iniciar, aoMover: mover, aoSoltar: soltar, cancelar, epoca, desabilitada: envio.ocupado || salvando };
+  function conteudoAnimal(item: Atendimento, bloco: { id: number } & Partial<Bloco>, visual: boolean) {
     return <>
       <CartaoAnimal item={item} />
       {item.statusOperacional !== 'ENTREGUE' && <View style={estilo.linha}>
         <Alca rotulo="Arrastar animal" arraste={{ tipo: 'animal', id: 'animal-' + item.id, pai: 'bloco-' + bloco.id, item }}
           visual={visual} {...alca} />
         <Botao titulo="Editar ou mover" tipo="leve" onPress={visual ? undefined : () =>
-          app.abrir('atendimento', 'Editar atendimento', { dia, item, bloco })} />
+          app.abrir('atendimento', 'Editar atendimento', { dia, item, bloco: bloco as Bloco })} />
         {item.statusOperacional === 'AGUARDANDO' && <Botao titulo="Remover" tipo="perigo" disabled={envio.ocupado}
           onPress={visual ? undefined : () => excluir('/atendimentos/' + item.id, 'Remover atendimento de ' + item.animal.nome)} />}
       </View>}
     </>;
   }
 
-  function conteudoBloco(bloco, visual) {
+  function conteudoBloco(bloco: Bloco, visual: boolean) {
     const id = 'bloco-' + bloco.id;
     const protegido = bloco.atendimentos.some(item => item.statusOperacional === 'ENTREGUE');
     return <>
@@ -471,8 +490,9 @@ export function Agenda({ app, dia, mudarDia }) {
           {alvos.map(alvo => {
             const { bloco } = alvo;
             const selecionado = destino === alvo.id && Boolean(hover?.texto);
-            const valido = selecionado && Boolean(hover.acao);
-            const novoHorario = hover?.horarios?.[bloco?.id];
+            const valido = selecionado && Boolean(hover?.acao);
+            const desce = Boolean(hover?.caixa && arraste && hover.caixa.y > arraste.caixa.y);
+            const novoHorario = bloco && hover?.horarios?.[bloco.id];
             const oculto = arraste?.id === alvo.id;
             return <Animated.View key={alvo.id} onLayout={evento => { posicoes.current[alvo.id] = evento.nativeEvent.layout; }}
               style={[estilo.painel, {
@@ -481,7 +501,7 @@ export function Agenda({ app, dia, mudarDia }) {
                 borderStyle: bloco && !oculto ? 'solid' : 'dashed',
                 borderLeftWidth: bloco ? 4 : 1,
                 transform: valido && arraste && !reduzido ? [{ translateY: acomodacao.interpolate({
-                  inputRange: [0, 1], outputRange: [0, hover.caixa.y > arraste.caixa.y ? 5 : -5]
+                  inputRange: [0, 1], outputRange: [0, desce ? 5 : -5]
                 }) }] : []
               }]}>
               <View onLayout={evento => { posicoes.current[alvo.id + '-interno'] = evento.nativeEvent.layout; }}
@@ -511,8 +531,8 @@ export function Agenda({ app, dia, mudarDia }) {
         {hover.texto}
       </Text>
       {hover.esperados?.map(bloco => {
-        const novo = hover.horarios[bloco.id];
-        return <Text key={bloco.id} style={{ color: cores.cartao, fontVariant: ['tabular-nums'] }}>
+        const novo = hover.horarios?.[bloco.id];
+        return novo && <Text key={bloco.id} style={{ color: cores.cartao, fontVariant: ['tabular-nums'] }}>
           {local(bloco.inicio).slice(11)} → {local(novo.inicio).slice(11)}–{local(novo.fim).slice(11)}
         </Text>;
       })}
@@ -520,10 +540,10 @@ export function Agenda({ app, dia, mudarDia }) {
   </View>;
 }
 
-export function Operacional({ app, dia, mudarDia, somenteDia }) {
-  const recurso = useDados(app.requisitar, '/operacional?data=' + dia, app.versao);
+export function Operacional({ app, dia, mudarDia, somenteDia }: PropsAba & { somenteDia?: boolean }) {
+  const recurso = useDados<AtendimentoOperacional[]>(app.requisitar, '/operacional?data=' + dia, app.versao);
   const envio = useEnvio(app.requisitar);
-  const [filtro, mudarFiltro] = useState(null);
+  const [filtro, mudarFiltro] = useState<Status | null>(null);
   const itens = recurso.dados ?? [];
   const visiveis = itens.filter(item => !filtro || item.statusOperacional === filtro);
   return <ScrollView contentContainerStyle={estilo.pagina} keyboardShouldPersistTaps="handled">
@@ -553,10 +573,11 @@ export function Operacional({ app, dia, mudarDia, somenteDia }) {
       {visiveis.map(item => {
         const aguardando = item.statusOperacional === 'AGUARDANDO';
         const recebido = item.statusOperacional === 'RECEBIDO';
-        const anterior = recebido && local(item.recebidoEm).slice(0, 10) < dia;
+        const recebidoEm = item.recebidoEm ?? '';
+        const anterior = recebido && recebidoEm && local(recebidoEm).slice(0, 10) < dia;
         return <View key={item.id} style={estilo.painel}>
           <CartaoAnimal item={item} />
-          {anterior && <Texto>Recebido em dia anterior · {dataHora(item.recebidoEm)}</Texto>}
+          {anterior && <Texto>Recebido em dia anterior · {dataHora(recebidoEm)}</Texto>}
           <Texto suave>Serviço planejado: {dataHora(item.bloco.inicio)} – {dataHora(item.bloco.fim)}</Texto>
           <Texto>Ida: {transporte(item.modalidadeRetirada)} · Volta: {transporte(item.modalidadeDevolucao)}</Texto>
           {((aguardando && item.modalidadeRetirada === 'PETSHOP') || (recebido && item.modalidadeDevolucao === 'PETSHOP')) &&

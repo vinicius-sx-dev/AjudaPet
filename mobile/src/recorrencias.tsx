@@ -1,20 +1,25 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Transporte } from './formularios';
 import { Paginacao } from './gestao';
 import { Botao, Campo, Erro, Estado, Texto, estilo, useDados, useEnvio } from './ui';
-import formatos from './formatos.cjs';
-import erros from './erros.cjs';
+import type {
+  AnimalResumo, Bloco, Cliente, ClienteLista, EstadoSerie, Modalidade, Ocorrencia, Pagina, Paginas, PreviaSerie, PropsTela, Serie as SerieFixa,
+  SerieDetalhe, Servico
+} from './tipos';
+import { local, dataBR, dataHora, dinheiro, instante, reais } from './formatos';
+import { ErroVisivel } from './erros';
 
-const { local, dataBR, dataHora, dinheiro, instante, reais } = formatos;
 const dias = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
-const estados = { ATIVA: 'Ativo', PAUSADA: 'Pausado', ENCERRADA: 'Encerrado' };
+type Acao = 'associar' | 'remarcar' | 'pular';
+type AcaoSerie = 'pausar' | 'retomar' | 'encerrar';
+const estados: Record<EstadoSerie, string> = { ATIVA: 'Ativo', PAUSADA: 'Pausado', ENCERRADA: 'Encerrado' };
 const hoje = () => local().slice(0, 10);
 
-export function Recorrencias({ app }) {
+export function Recorrencias({ app }: PropsTela) {
   const [pagina, mudarPagina] = useState(1);
   const [busca, mudarBusca] = useState('');
-  const recurso = useDados(app.requisitar, '/recorrencias?pagina=' + pagina +
+  const recurso = useDados<Pagina<SerieFixa>>(app.requisitar, '/recorrencias?pagina=' + pagina +
     (busca.trim() ? '&busca=' + encodeURIComponent(busca.trim()) : ''), app.versao);
   return <>
     <Botao titulo="Novo horário fixo" onPress={() => app.abrir('formRecorrencia', 'Novo horário fixo')} />
@@ -31,27 +36,27 @@ export function Recorrencias({ app }) {
   </>;
 }
 
-export function FormRecorrencia({ app, serie }) {
+export function FormRecorrencia({ app, serie }: PropsTela & Paginas['formRecorrencia']) {
   const [busca, mudarBusca] = useState('');
-  const [cliente, mudarCliente] = useState(serie?.animal.cliente);
-  const [animal, mudarAnimal] = useState(serie?.animal);
+  const [cliente, mudarCliente] = useState<Cliente | null>(serie?.animal.cliente ?? null);
+  const [animal, mudarAnimal] = useState<AnimalResumo | null>(serie?.animal ?? null);
   const [selecao, mudarSelecao] = useState(serie?.diasSemana ?? []);
   const [inicioLocal, mudarInicio] = useState(serie?.inicioLocal ?? hoje());
   const [fimLocal, mudarFim] = useState(serie?.fimLocal ?? '');
   const [horaInicio, mudarHoraInicio] = useState(serie?.horaInicio ?? '08:00');
   const [horaFim, mudarHoraFim] = useState(serie?.horaFim ?? '09:00');
   const [valor, mudarValor] = useState(serie?.valorPrevisto ?? '');
-  const [retirada, mudarRetirada] = useState(serie?.modalidadeRetirada ?? 'PETSHOP');
-  const [devolucao, mudarDevolucao] = useState(serie?.modalidadeDevolucao ?? 'PETSHOP');
+  const [retirada, mudarRetirada] = useState<Modalidade>(serie?.modalidadeRetirada ?? 'PETSHOP');
+  const [devolucao, mudarDevolucao] = useState<Modalidade>(serie?.modalidadeDevolucao ?? 'PETSHOP');
   const [observacoes, mudarObs] = useState(serie?.observacoes ?? '');
   const [servicoIds, mudarServicos] = useState(serie?.servicos.map(s => s.servicoId) ?? []);
-  const [previa, definirPrevia] = useState(null);
-  const clientes = useDados(app.requisitar, cliente || previa ? null : '/clientes?busca=' + encodeURIComponent(busca), app.versao);
-  const animais = useDados(app.requisitar, cliente && !previa ? '/clientes/' + cliente.id + '/animais' : null, app.versao);
-  const catalogo = useDados(app.requisitar, previa ? null : '/servicos', app.versao);
+  const [previa, definirPrevia] = useState<(PreviaSerie & { regra: object }) | null>(null);
+  const clientes = useDados<ClienteLista[]>(app.requisitar, cliente || previa ? null : '/clientes?busca=' + encodeURIComponent(busca), app.versao);
+  const animais = useDados<AnimalResumo[]>(app.requisitar, cliente && !previa ? '/clientes/' + cliente.id + '/animais' : null, app.versao);
+  const catalogo = useDados<Servico[]>(app.requisitar, previa ? null : '/servicos', app.versao);
   const envio = useEnvio(app.requisitar);
-  const alternar = (lista, valor) => lista.includes(valor) ? lista.filter(item => item !== valor) : [...lista, valor];
-  const campo = (rotulo, value, onChangeText, props) => <Campo {...{ rotulo, value, onChangeText, ...props }} editable={!envio.ocupado} />;
+  const alternar = (lista: number[], valor: number) => lista.includes(valor) ? lista.filter(item => item !== valor) : [...lista, valor];
+  const campo = (rotulo: string, value: string, onChangeText: (valor: string) => void, props?: { keyboardType: 'decimal-pad' }) => <Campo {...{ rotulo, value, onChangeText, ...props }} editable={!envio.ocupado} />;
 
   if (previa) return <>
     <Text style={estilo.subtitulo}>Prévia dos próximos horários</Text>
@@ -114,31 +119,31 @@ export function FormRecorrencia({ app, serie }) {
     <Transporte rotulo="Quem devolve ou retira o animal?" valor={devolucao} definir={mudarDevolucao} ocupado={envio.ocupado} />
     <Erro mensagem={envio.erro} />
     <Botao titulo="Gerar prévia" disabled={envio.ocupado} onPress={() => envio.executar(async enviar => {
-      if (!animal || !selecao.length || !servicoIds.length) throw new erros.ErroVisivel('Selecione o animal, os dias da semana e os serviços.');
+      if (!animal || !selecao.length || !servicoIds.length) throw new ErroVisivel('Selecione o animal, os dias da semana e os serviços.');
       const regra = { animalId: animal.id, diasSemana: selecao, horaInicio: horaInicio.trim(), horaFim: horaFim.trim(),
         inicioLocal: inicioLocal.trim(), fimLocal: fimLocal.trim() || null, valorPrevisto: dinheiro(valor, 'valorPrevisto'),
         modalidadeRetirada: retirada, modalidadeDevolucao: devolucao, servicoIds, observacoes: observacoes.trim() };
-      const resultado = await enviar('/recorrencias/previa', 'POST', { regra, ...(serie && { serieId: serie.id }) });
+      const resultado = await enviar<PreviaSerie>('/recorrencias/previa', 'POST', { regra, ...(serie && { serieId: serie.id }) });
       definirPrevia({ ...resultado, regra });
     })} />
   </>;
 }
 
-function Resolver({ app, serie, item, aoResolver }) {
-  const [acao, mudarAcao] = useState(null);
+function Resolver({ app, serie, item, aoResolver }: PropsTela & { serie: SerieFixa; item: Ocorrencia; aoResolver: () => void }) {
+  const [acao, mudarAcao] = useState<Acao | null>(null);
   const [inicio, mudarInicio] = useState(item.dataOriginal + ' ' + serie.horaInicio);
   const [fim, mudarFim] = useState(item.dataOriginal + ' ' + serie.horaFim);
   const envio = useEnvio(app.requisitar);
-  const agenda = useDados(app.requisitar, acao === 'associar' ? '/agenda?data=' + item.dataOriginal : null, app.versao);
+  const agenda = useDados<Bloco[]>(app.requisitar, acao === 'associar' ? '/agenda?data=' + item.dataOriginal : null, app.versao);
   const candidatos = agenda.dados?.flatMap(b => b.atendimentos).filter(a =>
     a.animalId === serie.animalId && !a.ocorrencia && a.statusOperacional === 'AGUARDANDO');
-  const confirmar = dados => envio.executar(async enviar => {
+  const confirmar = (dados: object | (() => object)) => envio.executar(async enviar => {
     const opcoes = typeof dados === 'function' ? dados() : dados;
     await enviar('/recorrencias/' + serie.id + '/ocorrencias/resolver', 'POST', { dataOriginal: item.dataOriginal, acao, ...opcoes }, true);
     aoResolver();
   });
   return <>
-    <View style={estilo.linha}>{[['associar', 'Associar visita'], ['remarcar', 'Remarcar esta ocorrência'], ['pular', 'Pular data']].map(([valor, titulo]) =>
+    <View style={estilo.linha}>{([['associar', 'Associar visita'], ['remarcar', 'Remarcar esta ocorrência'], ['pular', 'Pular data']] as [Acao, string][]).map(([valor, titulo]) =>
       <Botao key={valor} titulo={titulo} tipo={acao === valor ? 'primario' : 'leve'} onPress={() => mudarAcao(valor)} />)}</View>
     {acao === 'associar' && <Estado recurso={agenda} vazio={candidatos?.length === 0 && 'Nenhuma visita manual aguardando para este pet.'}>
       {candidatos?.map(a => <Botao key={a.id} titulo={'Vincular visita #' + a.id} disabled={envio.ocupado}
@@ -155,12 +160,12 @@ function Resolver({ app, serie, item, aoResolver }) {
   </>;
 }
 
-export function Serie({ app, id }) {
+export function Serie({ app, id }: PropsTela & Paginas['serie']) {
   const rota = '/recorrencias/' + id;
   const [pagina, mudarPagina] = useState(1);
-  const recurso = useDados(app.requisitar, rota + '?pagina=' + pagina, app.versao);
+  const recurso = useDados<SerieDetalhe>(app.requisitar, rota + '?pagina=' + pagina, app.versao);
   const envio = useEnvio(app.requisitar);
-  const [acao, selecionar] = useState(null);
+  const [acao, selecionar] = useState<AcaoSerie | null>(null);
   const [remover, definirRemover] = useState(true);
   const serie = recurso.dados;
   const rotulos = { pausar: 'Pausar', retomar: 'Retomar', encerrar: 'Encerrar' };
@@ -170,7 +175,7 @@ export function Serie({ app, id }) {
       <Texto>{serie.animal.cliente.nome} · {serie.diasSemana.map(d => dias[d - 1]).join(', ')} · {serie.horaInicio}–{serie.horaFim}</Texto>
       {serie.estado !== 'ENCERRADA' && <View style={estilo.linha}>
         <Botao titulo="Editar série" tipo="leve" onPress={() => app.abrir('formRecorrencia', 'Editar horário fixo', { serie })} />
-        {[serie.estado === 'ATIVA' ? 'pausar' : 'retomar', 'encerrar'].map(a =>
+        {([serie.estado === 'ATIVA' ? 'pausar' : 'retomar', 'encerrar'] as const).map(a =>
           <Botao key={a} titulo={rotulos[a]} tipo="leve" onPress={() => { selecionar(a); definirRemover(true); }} />)}
       </View>}
       {acao && <View style={estilo.painel}>

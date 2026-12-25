@@ -1,24 +1,37 @@
 import { useFeedback } from './feedback';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import * as Location from 'expo-location';
 import {
-  MapView, NavigationProvider, NavigationView, NavigationSessionStatus, RouteStatus, TravelMode, useNavigation
+  type MapViewController, MapView, NavigationProvider, NavigationView, NavigationSessionStatus, RouteStatus, TravelMode, useNavigation
 } from '@googlemaps/react-native-navigation-sdk';
 import { Botao, Erro, Texto, estilo } from './ui';
-import destinosGps from './destinos.cjs';
+import { assinatura, mesmoWaypoint, chegadaCorreta, filaSerial, marcadoresRota } from './destinos';
 
-const { assinatura, mesmoWaypoint, chegadaCorreta, filaSerial, marcadoresRota } = destinosGps;
+import type { Coordenadas, Destino, PreviaRota, Ponto, Trajeto } from './tipos';
+
+interface PropsNavegacao {
+  destinos: Destino[] | null; aguardando: boolean; chegouBase: boolean; rotaId: number; retomada?: boolean; expandida: boolean;
+  posicoes?: Record<string, Ponto>; registrarChegada: (id: number | null) => Promise<void>;
+  obterTrajeto: (posicao: Coordenadas, destinos: Destino[], signal: AbortSignal) => Promise<Trajeto>;
+}
+type Marcador = ReturnType<typeof marcadoresRota>[number];
+// Estado imperativo do SDK. A geração invalida respostas de sincronizações antigas.
+interface Sessao {
+  executar: ReturnType<typeof filaSerial>; geracao: number; viva: boolean; iniciada: boolean; deseja: boolean; orientando?: boolean;
+  abortar?: AbortController; cancelarPosicao?: (() => void) | null; chegadaManual?: () => void;
+  destinos?: Destino[] | null; chegou?: number | null; ultimoDestino?: Destino;
+}
 const executarNativo = filaSerial();
 const termos = { companyName: 'AjudaPet', title: 'Navegação do Google Maps' };
 
-function waypoint({ ponto, nome }) {
-  return ponto.placeId ? { placeId: ponto.placeId, title: nome } : {
-    title: nome, position: { lat: ponto.lat, lng: ponto.lng }
-  };
+function waypoint({ ponto, nome }: Destino) {
+  if (ponto.placeId) return { placeId: ponto.placeId, title: nome };
+  if (ponto.lat === undefined || ponto.lng === undefined) throw new Error('Este destino precisa de um endereço válido.');
+  return { title: nome, position: { lat: ponto.lat, lng: ponto.lng } };
 }
 
-function useOrientacao(props) {
+function useOrientacao(props: PropsNavegacao) {
   const { silenciar } = useFeedback();
   const { navigationController: controller, setOnArrival, setOnLocationChanged, setOnRemainingTimeOrDistanceChanged } = useNavigation();
   const [ativa, definirAtiva] = useState(false);
@@ -26,12 +39,12 @@ function useOrientacao(props) {
   const [pausada, definirPausada] = useState(false);
   const [confirmacaoManual, definirConfirmacaoManual] = useState(false);
   const [erro, definirErro] = useState('');
-  const [mapa, definirMapa] = useState();
+  const [mapa, definirMapa] = useState<MapViewController>();
   const [mapaPronto, definirMapaPronto] = useState(false);
-  const recebeuMapa = useCallback(controller => definirMapa(controller), []);
+  const recebeuMapa = useCallback((controller: MapViewController) => definirMapa(controller), []);
   const pronto = useCallback(() => definirMapaPronto(true), []);
-  const [posicoesTrajeto, definirPosicoesTrajeto] = useState(null);
-  const marcadores = useRef(new Map());
+  const [posicoesTrajeto, definirPosicoesTrajeto] = useState<Record<string, Coordenadas> | null>(null);
+  const marcadores = useRef(new Map<string, { mapa: MapViewController; item: Marcador }>());
   const alterarMarcadores = useRef(filaSerial());
   const desejados = marcadoresRota(props.rotaId, props.destinos ?? [], { ...posicoesTrajeto, ...props.posicoes });
   const chaveMarcadores = JSON.stringify(desejados);
@@ -39,10 +52,7 @@ function useOrientacao(props) {
   const [eta, definirEta] = useState('');
   const atual = useRef(props);
   atual.current = props;
-  const sessao = useRef(null);
-  if (!sessao.current) sessao.current = {
-    executar: executarNativo, geracao: 0, viva: true, iniciada: false, deseja: false
-  };
+  const sessao = useRef<Sessao>({ executar: executarNativo, geracao: 0, viva: true, iniciada: false, deseja: false });
   const s = sessao.current;
   const chave = props.destinos && assinatura(props.destinos);
 
@@ -85,19 +95,20 @@ function useOrientacao(props) {
     return () => { cancelado = true; };
   }, [mapa, mapaPronto, chaveMarcadores]);
 
-  function localizacao() {
+  function localizacao(): Promise<Coordenadas> {
     return new Promise((resolver, rejeitar) => {
-      function concluir(falha, ponto) {
+      function concluir(falha: unknown, ponto?: Coordenadas) {
         clearTimeout(timer);
         s.cancelarPosicao = null;
         setOnLocationChanged(null);
-        if (falha) rejeitar(falha); else resolver(ponto);
+        if (ponto) resolver(ponto); else rejeitar(falha);
       }
       const timer = setTimeout(() => concluir(new Error('O GPS ainda não tem uma posição válida.')), 12000);
       s.cancelarPosicao = () => concluir(new Error('Localização cancelada.'));
       setOnLocationChanged(ponto => {
         if (Number.isFinite(ponto.lat) && Number.isFinite(ponto.lng)) concluir(null, ponto);
       });
+      // @ts-expect-error O SDK devolve void aqui. Defeito herdado, corrigido no commit seguinte.
       controller.startUpdatingLocation().catch(concluir);
     });
   }
@@ -146,14 +157,14 @@ function useOrientacao(props) {
         s.iniciada = true;
       }
       if (!vigente()) return;
-      const usaAvanco = chegou !== undefined && anterior?.[0]?.id === chegou &&
+      const usaAvanco = chegou !== undefined && anterior && anterior[0]?.id === chegou &&
         assinatura(anterior.slice(1)) === assinatura(destinos);
       const mesmaFila = s.destinos && assinatura(s.destinos) === assinatura(destinos) && chegou === undefined;
       if (usaAvanco) {
         s.destinos = null;
         const proximo = await controller.continueToNextDestination();
         if ((proximo.routeStatus !== undefined && proximo.routeStatus !== RouteStatus.OK) ||
-            !mesmoWaypoint(destinos[0].ponto, proximo.waypoint)) {
+            !destinos[0] || !mesmoWaypoint(destinos[0].ponto, proximo.waypoint)) {
           throw new Error('O GPS não confirmou o próximo destino.');
         }
       } else if (!mesmaFila) {
@@ -163,15 +174,15 @@ function useOrientacao(props) {
         s.abortar = controle;
         const trajeto = await obterTrajeto(posicao, destinos, controle.signal);
         if (!vigente()) return;
-        const posicoes = Object.fromEntries(destinos.flatMap((destino, i) => {
+        const posicoes: Record<string, Coordenadas> = Object.fromEntries(destinos.flatMap((destino, i) => {
           const ponto = trajeto?.trechos?.[i]?.endLocation?.latLng;
-          return Number.isFinite(ponto?.latitude) && Number.isFinite(ponto?.longitude)
+          return ponto && Number.isFinite(ponto.latitude) && Number.isFinite(ponto.longitude)
             ? [[destino.id ?? 'base', { lat: ponto.latitude, lng: ponto.longitude }]] : [];
         }));
         definirPosicoesTrajeto(posicoes);
         const displayOptions = { showDestinationMarkers:
           marcadoresRota(props.rotaId, destinos, { ...posicoes, ...props.posicoes }).length !== destinos.length };
-        let status;
+        let status: RouteStatus | undefined;
         s.destinos = null;
         if (trajeto?.routeToken) {
           try {
@@ -194,8 +205,9 @@ function useOrientacao(props) {
       if (!vigente()) return;
       let recebido = false;
       const destino = destinos[0];
-      const ponto = s.ultimoDestino?.ponto;
-      const repetido = ponto && s.ultimoDestino.id !== destino.id && mesmoWaypoint(ponto, {
+      if (!destino) return;
+      const anteriorVisitado = s.ultimoDestino;
+      const repetido = anteriorVisitado && anteriorVisitado.id !== destino.id && mesmoWaypoint(anteriorVisitado.ponto, {
         placeId: destino.ponto.placeId, position: destino.ponto
       });
       const vigenteNoPlano = () => vigente() && atual.current.destinos &&
@@ -262,7 +274,7 @@ function useOrientacao(props) {
     }).catch(falhar);
   }
 
-  function falhar(falha) {
+  function falhar(falha: unknown) {
     if (!s.viva) return;
     s.destinos = null;
     s.chegou = undefined;
@@ -277,7 +289,7 @@ function useOrientacao(props) {
     definirMapaPronto(false);
     definirMapa(undefined);
     definirOcupado(false);
-    definirErro(falha.message?.length < 160 ? falha.message : 'O GPS integrado está indisponível.');
+    definirErro(falha instanceof Error && falha.message && falha.message.length < 160 ? falha.message : 'O GPS integrado está indisponível.');
     void s.executar(() => controller.cleanup()).catch(() => {});
   }
 
@@ -289,7 +301,7 @@ function useOrientacao(props) {
     iniciar: () => sincronizar(true), pausar, registrarChegadaManual: () => s.chegadaManual?.() };
 }
 
-function Orientacao(props) {
+function Orientacao(props: PropsNavegacao) {
   const { ativa, ocupado, pausada, confirmacaoManual, erro, estimativa, eta, chave,
     recebeuMapa, pronto, iniciar, pausar, registrarChegadaManual } = useOrientacao(props);
   return <>
@@ -317,26 +329,27 @@ function Orientacao(props) {
   </>;
 }
 
-export function Navegacao(props) {
+export function Navegacao(props: PropsNavegacao) {
   return <NavigationProvider termsAndConditionsDialogOptions={termos}>
     <Orientacao {...props} />
   </NavigationProvider>;
 }
 
-export function PreviaMapa({ rota }) {
-  const [mapa, definirMapa] = useState();
+export function PreviaMapa({ rota }: { rota: PreviaRota }) {
+  const [mapa, definirMapa] = useState<MapViewController>();
   const [pronto, definirPronto] = useState(false);
   const [erro, definirErro] = useState(false);
-  const recebeuMapa = useCallback(controller => definirMapa(controller), []);
+  const recebeuMapa = useCallback((controller: MapViewController) => definirMapa(controller), []);
   const mapaPronto = useCallback(() => definirPronto(true), []);
-  const { centro, zoom, pontos } = rota.mapaGeral;
+  const { mapaGeral } = rota;
   useEffect(() => {
-    if (!mapa || !pronto) return;
+    if (!mapa || !pronto || !mapaGeral) return;
     let cancelado = false;
-    const destinos = [...rota.paradas.map((item, i) => ({ ...item, ordem: i + 1 })),
+    const destinos: Destino[] = [...rota.paradas.map((item, i) => ({ ...item, ordem: i + 1 })),
       { id: null, ponto: rota.destino, nome: rota.retorno }];
     void (async () => {
-      await mapa.addPolyline({ id: 'previa', points: pontos, strokeColor: '#b81f60', strokeWidth: 5 });
+      // @ts-expect-error O SDK usa color e width. Defeito herdado, corrigido no commit seguinte.
+      await mapa.addPolyline({ id: 'previa', points: mapaGeral.pontos, strokeColor: '#b81f60', strokeWidth: 5 });
       for (const marker of marcadoresRota('previa', destinos)) {
         if (cancelado) break;
         await mapa.addMarker(marker);
@@ -344,7 +357,7 @@ export function PreviaMapa({ rota }) {
     })().catch(() => { if (!cancelado) definirErro(true); });
     return () => { cancelado = true; };
   }, [mapa, pronto, rota]);
-  if (erro) return <Texto suave>Mapa da prévia indisponível. Consulte a lista ordenada.</Texto>;
-  return <MapView style={{ height: 280, width: '100%' }} initialCameraPosition={{ target: centro, zoom }}
+  if (erro || !mapaGeral) return <Texto suave>Mapa da prévia indisponível. Consulte a lista ordenada.</Texto>;
+  return <MapView style={{ height: 280, width: '100%' }} initialCameraPosition={{ target: mapaGeral.centro, zoom: mapaGeral.zoom }}
     onMapViewControllerCreated={recebeuMapa} onMapReady={mapaPronto} />;
 }

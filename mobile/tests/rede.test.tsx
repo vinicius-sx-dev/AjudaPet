@@ -2,9 +2,9 @@ import React from "react";
 import { act, render } from "@testing-library/react-native";
 import * as SecureStore from 'expo-secure-store';
 import { api, lerSessao, salvarSessao, apagarSessao, lerRascunho, salvarRascunho, apagarRascunho } from '../src/api';
-import { requisicao } from '../src/requisicao.cjs';
-import { datasDosAlvos, destinoValido } from '../src/alvosAgenda.cjs';
-import formatos from '../src/formatos.cjs';
+import { requisicao } from '../src/requisicao';
+import { datasDosAlvos, destinoValido } from '../src/alvosAgenda';
+import * as formatos from '../src/formatos';
 
 afterEach(() => { jest.restoreAllMocks(); jest.useRealTimers(); });
 function resposta(status, corpo) {

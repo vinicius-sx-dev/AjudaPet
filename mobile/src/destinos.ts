@@ -1,27 +1,34 @@
-function assinatura(destinos) {
+import type { Coordenadas, Destino, Ponto } from './tipos';
+
+export interface Waypoint { placeId?: string; position?: Partial<Coordenadas> }
+const temCoordenadas = (ponto: Partial<Coordenadas> | null | undefined): ponto is Coordenadas =>
+  Number.isFinite(ponto?.lat) && Number.isFinite(ponto?.lng);
+
+function assinatura(destinos: Pick<Destino, 'id' | 'ponto'>[]): string {
   return JSON.stringify(destinos.map(({ id, ponto }) => [id, ponto.placeId ?? [ponto.lat, ponto.lng]]));
 }
 
-function mesmoWaypoint(ponto, waypoint) {
+function mesmoWaypoint(ponto: Ponto, waypoint?: Waypoint | null): boolean {
   if (ponto.placeId && waypoint?.placeId) return ponto.placeId === waypoint.placeId;
   const posicao = waypoint?.position;
-  return Number.isFinite(ponto.lat) && Number.isFinite(ponto.lng) &&
-    Math.abs(ponto.lat - posicao?.lat) < 0.00005 && Math.abs(ponto.lng - posicao?.lng) < 0.00005;
+  return temCoordenadas(ponto) && temCoordenadas(posicao) &&
+    Math.abs(ponto.lat - posicao.lat) < 0.00005 && Math.abs(ponto.lng - posicao.lng) < 0.00005;
 }
 
-function chegadaCorreta(destino, evento) {
+function chegadaCorreta(destino: Destino | null | undefined, evento: { waypoint?: Waypoint | null; isFinalDestination?: boolean }): boolean {
   return Boolean(destino && Boolean(evento.isFinalDestination) === (destino.id === null) &&
     mesmoWaypoint(destino.ponto, evento.waypoint));
 }
 
-function valorEndereco({ ponto, endereco }) {
-  if (Number.isFinite(ponto?.lat) && Number.isFinite(ponto?.lng)) return ponto.lat + ',' + ponto.lng;
+function valorEndereco({ ponto, endereco }: Destino): string {
+  if (temCoordenadas(ponto)) return ponto.lat + ',' + ponto.lng;
   if (endereco) return endereco;
   throw new Error('Este destino precisa de um endereço válido.');
 }
 
-function urlGoogle(destinos) {
+function urlGoogle(destinos: Destino[]): string {
   const destino = destinos.at(-1);
+  if (!destino) throw new Error('Informe ao menos um destino.');
   const intermediarios = destinos.slice(0, -1);
   const parametros = new URLSearchParams({
     api: '1', destination: valorEndereco(destino), travelmode: 'driving', dir_action: 'navigate'
@@ -30,18 +37,18 @@ function urlGoogle(destinos) {
   if (intermediarios.length) {
     parametros.set('waypoints', intermediarios.map(valorEndereco).join('|'));
     if (intermediarios.every(item => item.ponto?.placeId)) {
-      parametros.set('waypoint_place_ids', intermediarios.map(item => item.ponto.placeId).join('|'));
+      parametros.set('waypoint_place_ids', intermediarios.map(item => item.ponto.placeId ?? '').join('|'));
     }
   }
   return 'https://www.google.com/maps/dir/?' + parametros;
 }
 
-function segmentosGoogle(destinos, limite = 3) {
+function segmentosGoogle(destinos: Destino[], limite = 3): { url: string; destinos: Destino[] }[] {
   if (![0, 3, 9].includes(limite)) throw new Error('Limite de destinos inválido.');
-  const segmentos = [];
+  const segmentos: { url: string; destinos: Destino[] }[] = [];
   for (let i = 0; i < destinos.length;) {
     let fim = Math.min(i + limite + 1, destinos.length);
-    let url;
+    let url = '';
     do {
       const intermediarios = destinos.slice(i, fim - 1);
       const lugares = intermediarios.filter(item => item.ponto?.placeId).length;
@@ -59,27 +66,28 @@ function segmentosGoogle(destinos, limite = 3) {
 }
 
 function filaSerial() {
-  let ultima = Promise.resolve();
-  return executar => {
+  let ultima: Promise<unknown> = Promise.resolve();
+  return <T>(executar: () => Promise<T>): Promise<T> => {
     const atual = ultima.then(executar);
     ultima = atual.catch(() => {});
     return atual;
   };
 }
 
-function marcadoresRota(rotaId, destinos, posicoes) {
+function marcadoresRota(rotaId: number | string, destinos: Destino[], posicoes?: Record<string, Ponto> | null) {
   return destinos.flatMap(destino => {
     const posicao = posicoes?.[destino.id ?? 'base'] ?? destino.ponto;
-    if (!Number.isFinite(posicao?.lat) || !Number.isFinite(posicao?.lng)) return [];
-    const tipos = new Set(destino.itens?.map(pet => pet.especie ?? 'OUTRO'));
+    if (!temCoordenadas(posicao)) return [];
+    const itens = destino.itens ?? [];
+    const tipos = new Set(itens.map(pet => pet.especie ?? 'OUTRO'));
     const tipo = destino.id === null ? 'base' : tipos.size > 1 ? 'misto'
-      : tipos.has('GATO') ? destino.itens.length > 1 ? 'gatos' : 'gato'
-      : tipos.has('CAO') ? destino.itens.length > 1 ? 'caes' : 'cao' : 'pet';
-    const numero = destino.id === null ? '' : destino.ordem;
+      : tipos.has('GATO') ? itens.length > 1 ? 'gatos' : 'gato'
+      : tipos.has('CAO') ? itens.length > 1 ? 'caes' : 'cao' : 'pet';
+    const numero = destino.id === null ? '' : destino.ordem ?? '';
     return [{ id: rotaId + ':' + (destino.id ?? 'base'), position: { lat: posicao.lat, lng: posicao.lng },
       title: numero ? numero + '. ' + destino.nome : destino.nome, imgPath: 'ajudapet_' + tipo + numero + '.png',
       anchor: { u: 0.5, v: 1 } }];
   });
 }
 
-module.exports = { assinatura, mesmoWaypoint, chegadaCorreta, segmentosGoogle, filaSerial, marcadoresRota };
+export { assinatura, mesmoWaypoint, chegadaCorreta, segmentosGoogle, filaSerial, marcadoresRota };

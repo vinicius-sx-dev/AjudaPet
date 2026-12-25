@@ -1,4 +1,5 @@
-const { ErroVisivel } = require('./erros.cjs');
+import { ErroVisivel } from './erros';
+import type { Modalidade, Status } from './tipos';
 
 const fuso = 'America/Sao_Paulo';
 const formatoLocal = new Intl.DateTimeFormat('sv-SE', {
@@ -6,12 +7,12 @@ const formatoLocal = new Intl.DateTimeFormat('sv-SE', {
   hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
 });
 
-function local(valor = new Date()) {
+function local(valor: string | number | Date = new Date()): string {
   const partes = Object.fromEntries(formatoLocal.formatToParts(new Date(valor)).map(({ type, value }) => [type, value]));
   return `${partes.year}-${partes.month}-${partes.day} ${partes.hour}:${partes.minute}`;
 }
 
-function instante(valor, campo) {
+function instante(valor: string, campo?: string): string {
   const texto = valor.trim().replace(/^(\d{2})\/(\d{2})\/(\d{4}) /, '$3-$2-$1 ');
   if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(texto)) {
     throw new ErroVisivel('Informe data e hora como DD/MM/AAAA HH:MM.', { campo });
@@ -27,41 +28,41 @@ function instante(valor, campo) {
   throw new ErroVisivel('Essa data e hora não existe no fuso de São Paulo.', { campo });
 }
 
-function dinheiro(valor, campo) {
-  const entrada = String(valor).trim().replace(',', '.');
+function dinheiro(valor: string, campo?: string): string {
+  const entrada = valor.trim().replace(',', '.');
   if (!/^\d{1,10}(\.\d{1,2})?$/.test(entrada)) throw new ErroVisivel('Informe um valor válido com até duas casas decimais.', { campo });
   const [inteiro, fracao = ''] = entrada.split('.');
   return inteiro.replace(/^0+(?=\d)/, '') + '.' + fracao.padEnd(2, '0');
 }
 
-function centavos(valor) {
+function centavos(valor: string): bigint {
   return BigInt(valor.replace('.', ''));
 }
 
-function decimal(valorEmCentavos) {
+function decimal(valorEmCentavos: bigint): string {
   const negativo = valorEmCentavos < 0n;
   const digitos = String(negativo ? -valorEmCentavos : valorEmCentavos).padStart(3, '0');
   return (negativo ? '-' : '') + digitos.slice(0, -2) + '.' + digitos.slice(-2);
 }
 
-function reais(valor) {
-  const [inteiro, fracao] = String(valor).split('.');
+function reais(valor: string): string {
+  const [inteiro, fracao] = valor.split('.');
   return 'R$ ' + inteiro.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ',' + (fracao ?? '00');
 }
 
-const dataBR = dia => dia.split('-').reverse().join('/');
-const entradaLocal = valor => valor.replace(/^(\d{4}-\d{2}-\d{2}) /, (_, dia) => dataBR(dia) + ' ');
-function dataHora(valor) {
+const dataBR = (dia: string): string => dia.split('-').reverse().join('/');
+const entradaLocal = (valor: string): string => valor.replace(/^(\d{4}-\d{2}-\d{2}) /, (_, dia: string) => dataBR(dia) + ' ');
+function dataHora(valor: string): string {
   const [dia, hora] = local(valor).split(' ');
   return dataBR(dia) + ' às ' + hora;
 }
 
-function whatsapp(telefone, mensagem) {
+function whatsapp(telefone: string, mensagem: string): string {
   if (!/^[1-9]\d{7,14}$/.test(telefone)) throw new ErroVisivel('Confira o WhatsApp do cliente, incluindo DDI e DDD.');
   return 'https://wa.me/' + telefone + '?text=' + encodeURIComponent(mensagem);
 }
 
-function situacao(item) {
+function situacao(item: { statusOperacional: Status; modalidadeRetirada: Modalidade; modalidadeDevolucao: Modalidade }): string {
   if (item.statusOperacional === 'AGUARDANDO') {
     return item.modalidadeRetirada === 'PETSHOP' ? 'A retirar' : 'Aguardando chegada';
   }
@@ -71,4 +72,4 @@ function situacao(item) {
   return item.modalidadeDevolucao === 'PETSHOP' ? 'Devolvido' : 'Entregue';
 }
 
-module.exports = { local, instante, dinheiro, centavos, decimal, reais, dataBR, entradaLocal, dataHora, whatsapp, situacao };
+export { local, instante, dinheiro, centavos, decimal, reais, dataBR, entradaLocal, dataHora, whatsapp, situacao };

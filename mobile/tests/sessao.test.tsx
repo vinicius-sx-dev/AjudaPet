@@ -1,4 +1,4 @@
-import { ErroVisivel } from '../src/erros.cjs';
+import { ErroVisivel } from '../src/erros';
 import React from 'react';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import App from '../App';

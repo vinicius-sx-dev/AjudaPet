@@ -1,11 +1,14 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
+import {
+  ActivityIndicator, Animated, Pressable, StyleSheet, Text, TextInput, View, type GestureResponderEvent, type TextInputProps
+} from 'react-native';
 import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 
 import { useFeedback } from './feedback';
 import { cores } from './theme';
-import erros from './erros.cjs';
+import { ErroVisivel, mensagemDaFalha } from './erros';
+import type { Enviar, Requisitar } from './tipos';
 
 export { cores };
 
@@ -24,11 +27,16 @@ export const estilo = StyleSheet.create({
   erro: { color: cores.vermelho, backgroundColor: cores.vermelhoClaro, borderRadius: 12, padding: 8, fontSize: 14 }
 });
 
-export function Botao({ titulo, onPress, disabled, tipo = 'primario', selecionado, compacto, icone }) {
+interface PropsBotao {
+  titulo: string; onPress?: (evento: GestureResponderEvent) => unknown; disabled?: boolean;
+  tipo?: 'primario' | 'leve' | 'perigo' | 'verde' | 'whatsapp'; selecionado?: boolean; compacto?: boolean; icone?: string;
+}
+
+export function Botao({ titulo, onPress, disabled, tipo = 'primario', selecionado, compacto, icone }: PropsBotao) {
   const leve = tipo === 'leve';
   const { emitir, reduzir: movimentoReduzido } = useFeedback();
   const escala = useRef(new Animated.Value(1)).current;
-  const animar = (toValue, duration) => {
+  const animar = (toValue: number, duration: number) => {
     if (!movimentoReduzido) Animated.timing(escala, { toValue, duration, useNativeDriver: true }).start();
   };
   const cor = tipo === 'perigo' ? cores.vermelho : tipo === 'verde' ? cores.verde : tipo === 'whatsapp' ? cores.whatsapp : cores.marca;
@@ -44,80 +52,97 @@ export function Botao({ titulo, onPress, disabled, tipo = 'primario', selecionad
   </Pressable>;
 }
 
-export function Campo({ rotulo, erro, inputRef, onFocus, onBlur, ...props }) {
+interface PropsCampo extends TextInputProps { rotulo: string; erro?: string; inputRef?: Ref<ComponentRef<typeof TextInput>> }
+
+export function Campo({ rotulo, erro, inputRef, onFocus, onBlur, ...props }: PropsCampo) {
   const [foco, definirFoco] = useState(false);
   return <View style={{ gap: 4 }}>
     <Text style={estilo.suave}>{rotulo}</Text>
-    <TextInput ref={inputRef} accessibilityLabel={rotulo} placeholderTextColor={cores.suave} style={[estilo.campo, foco && { borderColor: cores.marca, borderWidth: 2 }, erro && { borderColor: cores.vermelho }]}
+    <TextInput ref={inputRef} accessibilityLabel={rotulo} placeholderTextColor={cores.suave} style={[estilo.campo, foco && { borderColor: cores.marca, borderWidth: 2 }, !!erro && { borderColor: cores.vermelho }]}
       onFocus={evento => { definirFoco(true); onFocus?.(evento); }} onBlur={evento => { definirFoco(false); onBlur?.(evento); }} {...props} />
     <Erro mensagem={erro} />
   </View>;
 }
 
-export function Texto({ children, suave }) {
+export function Texto({ children, suave }: { children: ReactNode; suave?: boolean }) {
   return <Text style={suave ? estilo.suave : estilo.texto}>{children}</Text>;
 }
 
-export function Erro({ mensagem }) {
+export function Erro({ mensagem }: { mensagem?: string | false }) {
   return mensagem ? <Text accessibilityRole="alert" style={estilo.erro}>{mensagem}</Text> : null;
 }
 
-export function Estado({ recurso, vazio, children }) {
+interface EstadoRecurso { carregando?: boolean; erro?: string; recarregar?: () => void }
+
+export function Estado({ recurso, vazio, children }: { recurso: EstadoRecurso; vazio?: string | false; children?: ReactNode }) {
   if (recurso.carregando) return <ActivityIndicator accessibilityLabel="Carregando" color={cores.marca} />;
   if (recurso.erro) return <View style={{ gap: 8 }}><Erro mensagem={recurso.erro} /><Botao titulo="Tentar novamente" onPress={recurso.recarregar} /></View>;
   if (vazio) return <Texto suave>{vazio}</Texto>;
   return children;
 }
 
-const caches = new WeakMap();
+type Cache = Map<string, { valor: unknown; tamanho: number }>;
+interface Resposta<T> { cache: Cache; rota: string; valor?: T; erro?: string }
+export interface Recurso<T> extends EstadoRecurso {
+  dados: T | undefined; erroAtualizacao?: string; conciliar: () => Promise<void>; recarregar: () => void;
+}
+
+const caches = new WeakMap<Requisitar, Cache>();
 const maxCache = 512 * 1024;
 const maxResposta = 128 * 1024;
 
-export function useDados(requisitar, rota, versao) {
-  if (!caches.has(requisitar)) caches.set(requisitar, new Map());
-  const cache = caches.get(requisitar);
-  const [resposta, setResposta] = useState(null);
+function cacheDe(requisitar: Requisitar): Cache {
+  const cache: Cache = caches.get(requisitar) ?? new Map();
+  caches.set(requisitar, cache);
+  return cache;
+}
+
+export function useDados<T>(requisitar: Requisitar, rota: string | null, versao: number): Recurso<T> {
+  const cache = cacheDe(requisitar);
+  const [resposta, setResposta] = useState<Resposta<T> | null>(null);
   const [repetir, setRepetir] = useState(0);
   const dados = rota ? (resposta?.cache === cache && resposta.rota === rota && resposta.valor !== undefined
-    ? resposta.valor : cache.get(rota)?.valor) : undefined;
+    ? resposta.valor : cache.get(rota)?.valor as T | undefined) : undefined;
   const geracao = useRef(0);
-  function gravar(valor) {
+  function gravar(rota: string, valor: T) {
     cache.delete(rota);
-    const tamanho = JSON.stringify(valor)?.length * 2;
-    if (tamanho <= maxResposta && !valor?.mapa && !valor?.linha && !valor?.routeToken) {
+    const tamanho = (JSON.stringify(valor)?.length ?? Infinity) * 2;
+    const { mapa, linha, routeToken } = (valor ?? {}) as { mapa?: unknown; linha?: unknown; routeToken?: unknown };
+    if (tamanho <= maxResposta && !mapa && !linha && !routeToken) {
       cache.set(rota, { valor, tamanho });
       let total = [...cache.values()].reduce((soma, entrada) => soma + entrada.tamanho, 0);
-      while (cache.size > 80 || total > maxCache) {
-        const chave = cache.keys().next().value;
-        total -= cache.get(chave).tamanho;
+      for (const [chave, entrada] of cache) {
+        if (cache.size <= 80 && total <= maxCache) break;
+        total -= entrada.tamanho;
         cache.delete(chave);
       }
     }
     setResposta({ cache, rota, valor });
   }
-  function registrarErro(erro) {
-    setResposta(anterior => ({ cache, rota, erro: erros.mensagemDaFalha(erro),
+  function registrarErro(rota: string, erro: unknown) {
+    setResposta(anterior => ({ cache, rota, erro: mensagemDaFalha(erro),
       valor: anterior?.cache === cache && anterior.rota === rota ? anterior.valor : undefined }));
   }
   async function conciliar() {
+    if (!rota) return;
     const pedido = ++geracao.current;
     try {
-      const valor = await requisitar(rota);
-      if (geracao.current === pedido) gravar(valor);
+      const valor = await requisitar<T>(rota);
+      if (geracao.current === pedido) gravar(rota, valor);
     } catch (erro) {
-      if (geracao.current === pedido) registrarErro(erro);
+      if (geracao.current === pedido) registrarErro(rota, erro);
     }
   }
   useEffect(() => {
     if (!rota) return;
     const controle = new AbortController();
     const pedido = ++geracao.current;
-    requisitar(rota, { signal: controle.signal })
+    requisitar<T>(rota, { signal: controle.signal })
       .then(dados => {
-        if (!controle.signal.aborted && geracao.current === pedido) gravar(dados);
+        if (!controle.signal.aborted && geracao.current === pedido) gravar(rota, dados);
       })
       .catch(erro => {
-        if (!controle.signal.aborted && geracao.current === pedido) registrarErro(erro);
+        if (!controle.signal.aborted && geracao.current === pedido) registrarErro(rota, erro);
       });
     return () => controle.abort();
   }, [cache, requisitar, rota, versao, repetir]);
@@ -127,38 +152,39 @@ export function useDados(requisitar, rota, versao) {
     conciliar, recarregar: () => setRepetir(atual => atual + 1) };
 }
 
-export function useEnvio(requisitar) {
+export function useEnvio(requisitar: Requisitar) {
   const [ocupado, setOcupado] = useState(false);
-  const [falha, setFalha] = useState(null);
+  const [falha, setFalha] = useState<unknown>(null);
   const emAndamento = useRef(false);
-  const controle = useRef(null);
+  const controle = useRef<AbortController | null>(null);
   useEffect(() => () => controle.current?.abort(), []);
-  async function executar(acao) {
+  async function executar<R>(acao: (enviar: Enviar) => Promise<R>): Promise<R | undefined> {
     if (emAndamento.current) return;
     emAndamento.current = true;
-    controle.current = new AbortController();
+    const { signal } = controle.current = new AbortController();
     setOcupado(true);
     setFalha(null);
-    const enviar = async (rota, metodo, dados, idempotente = false, opcoes) => {
-      let registro;
-      let chave;
+    const enviar: Enviar = async <T,>(rota: string, metodo: Parameters<Enviar>[1], dados?: unknown, idempotente = false,
+      opcoes?: Parameters<Enviar>[4]) => {
+      let registro: string | undefined;
+      let chave: string | undefined;
       if (idempotente) {
         const assinatura = JSON.stringify([rota, metodo, dados]);
         registro = 'ajudapet.operacao.' + await digestStringAsync(CryptoDigestAlgorithm.SHA256, assinatura);
-        chave = await SecureStore.getItemAsync(registro);
+        chave = await SecureStore.getItemAsync(registro) ?? undefined;
         if (!chave) {
           chave = randomUUID();
           await SecureStore.setItemAsync(registro, chave);
         }
       }
-      const resultado = await requisitar(rota, { ...opcoes, metodo, dados, chave, signal: controle.current.signal });
+      const resultado = await requisitar<T>(rota, { ...opcoes, metodo, dados, chave, signal });
       if (registro) await SecureStore.deleteItemAsync(registro);
       return resultado;
     };
     try {
       return await acao(enviar);
     } catch (falha) {
-      if (!controle.current.signal.aborted) setFalha(falha);
+      if (!signal.aborted) setFalha(falha);
       return undefined;
     } finally {
       controle.current = null;
@@ -166,5 +192,5 @@ export function useEnvio(requisitar) {
       setOcupado(false);
     }
   }
-  return { executar, cancelar: () => controle.current?.abort(), ocupado, campo: falha?.campo, erro: falha ? erros.mensagemDaFalha(falha) : '' };
+  return { executar, cancelar: () => controle.current?.abort(), ocupado, campo: falha instanceof ErroVisivel ? falha.campo : undefined, erro: falha ? mensagemDaFalha(falha) : '' };
 }

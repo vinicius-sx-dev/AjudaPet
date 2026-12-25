@@ -1,52 +1,56 @@
 import Constants from 'expo-constants';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AppState, Image, Linking, Modal, Platform, Pressable, ScrollView, Text, TurboModuleRegistry, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import { Botao, Campo, Erro, Estado, Texto, cores, estilo, useDados, useEnvio } from './ui';
-import formatos from './formatos.cjs';
-import erros from './erros.cjs';
-import destinosGps from './destinos.cjs';
+import { dataHora, dataBR, local } from './formatos';
+import { ErroVisivel } from './erros';
+import { assinatura, segmentosGoogle } from './destinos';
+import type {
+  CalculoIndisponivel, Contexto, Coordenadas, Destino, Enviar, ModoNavegacao, Paginas, Parada, PetParada, Preparacao, PreviaRota, PropsTela, RegistroRota, RotaEmUso,
+  SituacaoPet, TipoRota, Trajeto, TrajetoServidor, Transportes
+} from './tipos';
 
-const { assinatura, segmentosGoogle } = destinosGps;
+type ModuloNavegacao = typeof import('./navegacao');
+type ModoPartida = 'gps' | 'base' | 'manual';
 
-const { dataHora, dataBR } = formatos;
 export const navegacaoIntegrada = Boolean(Constants.expoConfig?.extra?.navegacao?.[Platform.OS] && TurboModuleRegistry.get('NavModule'));
-const nomes = { retirada: 'retirada', entrega: 'entrega' };
-const nomePlural = { retirada: 'retiradas', entrega: 'entregas' };
+const nomes: Record<TipoRota, string> = { retirada: 'retirada', entrega: 'entrega' };
+const nomePlural: Record<TipoRota, string> = { retirada: 'retiradas', entrega: 'entregas' };
 
-export function iconeParada(itens) {
+export function iconeParada(itens: Pick<PetParada, 'especie'>[]) {
   const especies = new Set(itens.map(item => item.especie ?? null));
   if (especies.size > 1) {
-    const simbolos = { CAO: '🐶', GATO: '🐱', OUTRO: '🐾' };
-    return { icone: [...new Set([...especies].map(especie => simbolos[especie] ?? '🐾'))].join(''), rotulo: 'Pets de tipos diferentes' };
+    const simbolos: Record<string, string> = { CAO: '🐶', GATO: '🐱', OUTRO: '🐾' };
+    return { icone: [...new Set([...especies].map(especie => simbolos[especie ?? ''] ?? '🐾'))].join(''), rotulo: 'Pets de tipos diferentes' };
   }
   if (especies.has('GATO')) return { icone: itens.length === 1 ? '🐱' : '🐱🐱', rotulo: 'Gatos' };
   if (especies.has('CAO')) return { icone: itens.length === 1 ? '🐶' : '🐶🐶', rotulo: 'Cachorros' };
   return { icone: '🐾', rotulo: 'Pets' };
 }
 
-function enderecoDigitado(valor) {
+function enderecoDigitado(valor: string): string | Coordenadas | undefined {
   const entrada = valor.trim();
   const coordenadas = /^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/.exec(entrada);
   if (!coordenadas) return entrada || undefined;
-  const [, latitude, longitude] = coordenadas;
+  const [, latitude = '', longitude = ''] = coordenadas;
   const lat = Number(latitude);
   const lng = Number(longitude);
-  if (Math.abs(lat) > 85 || Math.abs(lng) > 180) throw new erros.ErroVisivel('Confira as coordenadas copiadas do Google Maps.');
+  if (Math.abs(lat) > 85 || Math.abs(lng) > 180) throw new ErroVisivel('Confira as coordenadas copiadas do Google Maps.');
   return { lat, lng };
 }
 
-async function localizacao() {
+async function localizacao(): Promise<Coordenadas> {
   const permissao = await Location.requestForegroundPermissionsAsync();
-  if (!permissao.granted) throw new erros.ErroVisivel('Localização não autorizada. Informe o ponto de partida manualmente ou use a base.');
-  if (!await Location.hasServicesEnabledAsync()) throw new erros.ErroVisivel('Ative a localização do aparelho ou informe o ponto de partida.');
-  let temporizador;
+  if (!permissao.granted) throw new ErroVisivel('Localização não autorizada. Informe o ponto de partida manualmente ou use a base.');
+  if (!await Location.hasServicesEnabledAsync()) throw new ErroVisivel('Ative a localização do aparelho ou informe o ponto de partida.');
+  let temporizador: ReturnType<typeof setTimeout> | undefined;
   try {
     const posicao = await Promise.race([
       Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
-      new Promise((_, rejeitar) => {
-        temporizador = setTimeout(() => rejeitar(new erros.ErroVisivel('O aparelho demorou para localizar você. Informe o ponto de partida manualmente.')), 10000);
+      new Promise<never>((_, rejeitar) => {
+        temporizador = setTimeout(() => rejeitar(new ErroVisivel('O aparelho demorou para localizar você. Informe o ponto de partida manualmente.')), 10000);
       })
     ]);
     return { lat: posicao.coords.latitude, lng: posicao.coords.longitude };
@@ -55,19 +59,19 @@ async function localizacao() {
   }
 }
 
-export function PlanejarRota({ app, tipo }) {
-  const [blocoId, mudarBloco] = useState(null);
-  const [selecionados, selecionar] = useState([]);
+export function PlanejarRota({ app, tipo }: PropsTela & Paginas['planejarRota']) {
+  const [blocoId, mudarBloco] = useState<number | null>(null);
+  const [selecionados, selecionar] = useState<number[]>([]);
   const [origem, mudarOrigem] = useState('');
-  const [modo, mudarModo] = useState('gps');
-  const [alternativos, definirAlternativos] = useState({});
-  const [editando, editar] = useState({});
-  const [falhas, definirFalhas] = useState({});
+  const [modo, mudarModo] = useState<ModoPartida>('gps');
+  const [alternativos, definirAlternativos] = useState<Record<number, string>>({});
+  const [editando, editar] = useState<Record<number, boolean>>({});
+  const [falhas, definirFalhas] = useState<Record<number, string>>({});
   const [origemErro, erroOrigem] = useState('');
   const [baseErro, erroBase] = useState('');
-  const [previa, definirPrevia] = useState(null);
+  const [previa, definirPrevia] = useState<PreviaRota | null>(null);
   const rota = '/rotas/preparacao?tipo=' + tipo + (blocoId ? '&blocoId=' + blocoId : '');
-  const recurso = useDados(app.requisitar, rota, app.versao);
+  const recurso = useDados<Preparacao>(app.requisitar, rota, app.versao);
   const preparar = recurso.dados;
   const podeIntegrar = navegacaoIntegrada && preparar?.navegacao;
   const envio = useEnvio(app.requisitar);
@@ -75,7 +79,7 @@ export function PlanejarRota({ app, tipo }) {
   const limite = preparar?.maxParadas ?? 12;
   const idsValidos = selecionados.filter(id => clientes.some(item => item.id === id));
   const blocoCorreto = !blocoId || blocoId === preparar?.blocoId;
-  const selecaoInicial = useRef();
+  const selecaoInicial = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!preparar || !blocoCorreto) return;
     const chave = tipo + ':' + preparar.blocoId;
@@ -87,19 +91,19 @@ export function PlanejarRota({ app, tipo }) {
     selecionar(preparar.clientes.slice(0, preparar.maxParadas).map(c => c.id));
   }, [preparar, blocoCorreto, tipo]);
 
-  function alternar(id) {
+  function alternar(id: number) {
     selecionar(atuais => atuais.includes(id) ? atuais.filter(item => item !== id)
       : atuais.length < limite ? [...atuais, id] : atuais);
   }
 
-  async function iniciar(enviar) {
-    if (!idsValidos.length || !blocoCorreto) return;
+  async function iniciar(enviar: Enviar) {
+    if (!preparar || !idsValidos.length || !blocoCorreto) return;
     definirFalhas({});
     erroOrigem('');
     erroBase('');
     const partida = modo === 'gps' ? await localizacao() : modo === 'manual' ? enderecoDigitado(origem) : undefined;
-    if (modo === 'manual' && !partida) throw new erros.ErroVisivel('Informe o endereço ou as coordenadas de partida.');
-    const dados = await enviar('/rotas/calcular', 'POST', {
+    if (modo === 'manual' && !partida) throw new ErroVisivel('Informe o endereço ou as coordenadas de partida.');
+    const dados = await enviar<PreviaRota | CalculoIndisponivel>('/rotas/calcular', 'POST', {
       tipo, ...(podeIntegrar && { integrada: true }), ...(tipo === 'retirada' && { blocoId: preparar.blocoId }),
       ...(partida && { origem: partida }),
       clientes: idsValidos.map(id => ({ id, endereco: enderecoDigitado(alternativos[id] ?? '') }))
@@ -123,9 +127,9 @@ export function PlanejarRota({ app, tipo }) {
     <Texto>{app.erroRota ? 'Não foi possível consultar a rota em andamento.' : 'Consultando rota em andamento…'}</Texto>
     {!!app.erroRota && <Botao titulo="Tentar novamente" onPress={() => app.recarregarRota()} />}
   </>;
-  let PreviaMapa;
+  let PreviaMapa: ModuloNavegacao['PreviaMapa'] | null = null;
   if (previa?.mapaGeral && podeIntegrar) {
-    try { PreviaMapa = require('./navegacao').PreviaMapa; } catch { PreviaMapa = null; }
+    try { ({ PreviaMapa } = require('./navegacao') as ModuloNavegacao); } catch { PreviaMapa = null; }
   }
   if (previa) return <>
     {previa.mapa ? <Mapa rota={previa} /> : PreviaMapa && <PreviaMapa rota={previa} />}
@@ -133,9 +137,9 @@ export function PlanejarRota({ app, tipo }) {
     {previa.paradas.map((parada, i) => <Texto key={parada.id}>{i + 1}. {parada.nome}</Texto>)}
     <Erro mensagem={envio.erro} />
     <Botao titulo="Confirmar rota" disabled={envio.ocupado} onPress={() => envio.executar(async enviar => {
-      let registro;
+      let registro: RegistroRota;
       try {
-        registro = await enviar('/rotas', 'POST', { planoToken: previa.planoToken }, true);
+        registro = await enviar<RegistroRota>('/rotas', 'POST', { planoToken: previa.planoToken }, true);
       } catch (erro) {
         await app.recarregarRota();
         throw erro;
@@ -159,7 +163,7 @@ export function PlanejarRota({ app, tipo }) {
         {!preparar.blocos.length && <Texto suave>Não há blocos com pets aguardando retirada pelo petshop hoje.</Texto>}
         {!!preparar.blocos.length && !preparar.blocoId && <Texto suave>Escolha um bloco de hoje para planejar a retirada.</Texto>}
         <View style={estilo.linha}>{preparar.blocos.map(b => <Botao key={b.id}
-          titulo={dataHora(b.inicio) + ' – ' + formatos.local(b.fim).slice(-5)}
+          titulo={dataHora(b.inicio) + ' – ' + local(b.fim).slice(-5)}
           tipo={b.id === preparar.blocoId ? 'primario' : 'leve'} selecionado={b.id === preparar.blocoId}
           disabled={envio.ocupado} onPress={() => { if (b.id === preparar.blocoId) return; mudarBloco(b.id); selecionar([]); definirFalhas({}); }} />)}</View>
       </>}
@@ -178,7 +182,7 @@ export function PlanejarRota({ app, tipo }) {
             <Text style={estilo.subtitulo}>{icone} {item.nome}</Text>
             <Texto>{item.itens.map(pet => pet.nome).join(', ')}</Texto>
             <Texto suave>{item.endereco}</Texto>
-            <Erro mensagem={falhas[item.id] && 'Rota indisponível. ' + falhas[item.id]} />
+            <Erro mensagem={falhas[item.id] ? 'Rota indisponível. ' + falhas[item.id] : undefined} />
             {editando[item.id] ? <Campo rotulo={'Endereço alternativo de ' + item.nome}
               value={alternativos[item.id] ?? ''} onChangeText={valor => definirAlternativos(atuais => ({ ...atuais, [item.id]: valor }))}
               editable={!envio.ocupado} placeholder="Rua, número, cidade, UF ou latitude, longitude" /> :
@@ -191,7 +195,7 @@ export function PlanejarRota({ app, tipo }) {
         })}
         <Text style={estilo.subtitulo}>Ponto de partida</Text>
         <View style={estilo.linha}>
-          {([['gps', 'Minha localização'], ...(preparar.temBase ? [['base', 'Petshop']] : []), ['manual', 'Digitar endereço']])
+          {([['gps', 'Minha localização'], ...(preparar.temBase ? [['base', 'Petshop']] : []), ['manual', 'Digitar endereço']] as [ModoPartida, string][])
             .map(([id, titulo]) => <Botao key={id} titulo={titulo} selecionado={id === modo} tipo={id === modo ? 'primario' : 'leve'}
               disabled={envio.ocupado} onPress={() => mudarModo(id)} />)}
         </View>
@@ -210,7 +214,7 @@ export function PlanejarRota({ app, tipo }) {
   </Estado>;
 }
 
-function Mapa({ rota, mini }) {
+function Mapa({ rota, mini }: { rota: Pick<RotaEmUso, 'mapa' | 'mapaErro' | 'paradas'>; mini?: boolean }) {
   const [erroImagem, definirErro] = useState(false);
   if (!rota.mapa || erroImagem) {
     return <Texto suave>{mini ? 'Mapa indisponível. Toque para ver as paradas.' :
@@ -221,7 +225,7 @@ function Mapa({ rota, mini }) {
     <Image accessibilityLabel="Mapa Google da rota de transporte" source={{ uri: 'data:image/png;base64,' + rota.mapa }}
       style={{ width: '100%', height: '100%' }} resizeMode="stretch" onError={() => definirErro(true)} />
     {rota.paradas.map((item, i) => item.pino && <View key={item.id} pointerEvents="none" style={{
-      position: 'absolute', left: (item.pino.x * 100) + '%', top: (item.pino.y * 100) + '%',
+      position: 'absolute', left: `${item.pino.x * 100}%`, top: `${item.pino.y * 100}%`,
       transform: [{ translateX: mini ? -7 : -15 }, { translateY: mini ? -7 : -15 }],
       paddingHorizontal: mini ? 2 : 4, paddingVertical: mini ? 0 : 2, backgroundColor: cores.cartao,
       borderColor: cores.marca, borderWidth: 1, borderRadius: 9
@@ -231,22 +235,26 @@ function Mapa({ rota, mini }) {
   </View>;
 }
 
-export function PainelRota({ app, rota, maximizado, maximizar, finalizar }) {
+interface PropsPainel {
+  app: Contexto; rota: RotaEmUso; maximizado: boolean; maximizar: (aberto: boolean) => void; finalizar: () => void;
+}
+
+export function PainelRota({ app, rota, maximizado, maximizar, finalizar }: PropsPainel) {
   const integrada = Boolean(rota.persistida);
-  const [modo, definirModo] = useState(null);
-  const trajetoRecente = useRef(null);
+  const [modo, definirModo] = useState<ModoNavegacao | null>(null);
+  const trajetoRecente = useRef<(TrajetoServidor & { registro: RegistroRota; partida: Coordenadas }) | null>(null);
   const [segmento, definirSegmento] = useState(0);
   const enderecosInvalidos = rota.enderecosInvalidos ?? [];
   const externa = rota.baseValida !== false && !enderecosInvalidos.length;
   const nativa = externa && integrada && navegacaoIntegrada && rota.modoNavegacao !== 'externa' && rota.modoNavegacao !== 'lista';
   const usarGps = nativa && modo !== 'externa' && modo !== 'lista';
-  let Navegacao;
+  let Navegacao: ModuloNavegacao['Navegacao'] | null = null;
   if (usarGps) {
-    try { Navegacao = require('./navegacao').Navegacao; } catch { Navegacao = null; }
+    try { ({ Navegacao } = require('./navegacao') as ModuloNavegacao); } catch { Navegacao = null; }
   }
-  const [pulados, pular] = useState(new Set());
+  const [pulados, pular] = useState<Set<number>>(new Set());
   const ids = useMemo(() => rota.paradas.flatMap(item => item.itens.map(pet => pet.id)).join(','), [rota]);
-  const recurso = useDados(app.requisitar, '/rotas/situacao?ids=' + ids, app.versao);
+  const recurso = useDados<SituacaoPet[]>(app.requisitar, '/rotas/situacao?ids=' + ids, app.versao);
   const envio = useEnvio(app.requisitar);
   useEffect(() => {
     if (!integrada) return;
@@ -257,26 +265,26 @@ export function PainelRota({ app, rota, maximizado, maximizar, finalizar }) {
   }, [integrada, ids]);
   const situacao = new Map(recurso.dados?.map(item => [item.id, item]));
   const retirada = rota.tipo === 'retirada';
-  const pendente = id => {
+  const pendente = (id: number): boolean => {
     const atual = situacao.get(id);
     return retirada ? atual?.statusOperacional === 'AGUARDANDO' && atual.modalidadeRetirada === 'PETSHOP'
       : atual?.statusOperacional === 'RECEBIDO' && atual.modalidadeDevolucao === 'PETSHOP';
   };
-  const pulada = item => integrada ? Boolean(item.pulada) : pulados.has(item.id);
-  const ativa = item => !pulada(item) && item.itens.some(pet => pendente(pet.id));
+  const pulada = (item: Parada): boolean => integrada ? Boolean(item.pulada) : pulados.has(item.id);
+  const ativa = (item: Parada): boolean => !pulada(item) && item.itens.some(pet => pendente(pet.id));
   const continuadas = rota.progresso?.continuadas ?? [];
   const restantes = rota.paradas.map((item, i) => ({ ...item, ordem: i + 1 }))
     .filter(item => ativa(item) && !continuadas.includes(item.id));
   const proxima = restantes[0];
-  const base = { id: null, nome: rota.retorno, ponto: rota.destino,
+  const base: Destino = { id: null, nome: rota.retorno, ponto: rota.destino,
     endereco: rota.enderecoBase ?? rota.destino.endereco };
-  const fila = [...restantes, base];
+  const fila: Destino[] = [...restantes, base];
   const chaveFila = assinatura(fila);
   const aguardando = Boolean(proxima && rota.progresso?.paradaId === proxima.id);
   useEffect(() => definirSegmento(0), [chaveFila]);
-  const trocarProgresso = async (paradaId, acao) => {
+  const trocarProgresso = async (paradaId: number | null, acao: 'chegar' | 'continuar') => {
     try {
-      const registro = await app.requisitar('/rotas/' + rota.persistida + '/progresso', {
+      const registro = await app.requisitar<RegistroRota>('/rotas/' + rota.persistida + '/progresso', {
         metodo: 'PATCH', dados: { revisao: rota.revisao, paradaId, acao }
       });
       app.atualizarRota(registro);
@@ -285,9 +293,9 @@ export function PainelRota({ app, rota, maximizado, maximizar, finalizar }) {
       throw erro;
     }
   };
-  async function obterTrajeto(posicao, destinos, signal) {
+  async function obterTrajeto(posicao: Coordenadas, destinos: Destino[], signal: AbortSignal): Promise<Trajeto> {
     const recente = trajetoRecente.current;
-    if (recente?.registro.revisao === rota.revisao && Date.now() - recente.calculadaEm < 120000 &&
+    if (recente && recente.registro.revisao === rota.revisao && Date.now() - recente.calculadaEm < 120000 &&
         Math.abs(posicao.lat - recente.partida.lat) < 0.001 && Math.abs(posicao.lng - recente.partida.lng) < 0.001 &&
         recente.paradas.join(',') === destinos.filter(item => item.id !== null).map(item => item.id).join(',')) {
       trajetoRecente.current = null;
@@ -295,9 +303,9 @@ export function PainelRota({ app, rota, maximizado, maximizar, finalizar }) {
     }
     const mesmaPartida = rota.origem && Math.abs(posicao.lat - rota.origem.lat) < 0.001 &&
       Math.abs(posicao.lng - rota.origem.lng) < 0.001;
-    if (mesmaPartida && Date.now() - rota.calculadaEm < 120000 &&
+    if (mesmaPartida && Date.now() - (rota.calculadaEm ?? 0) < 120000 &&
         assinatura(destinos) === assinatura([...rota.paradas, base]) && rota.routeToken) return rota;
-    const trajeto = await app.requisitar('/rotas/' + rota.persistida + '/trajeto', {
+    const trajeto = await app.requisitar<TrajetoServidor>('/rotas/' + rota.persistida + '/trajeto', {
       metodo: 'POST', dados: { revisao: rota.revisao, origem: { lat: posicao.lat, lng: posicao.lng } },
       timeout: 55000, signal
     });
@@ -311,7 +319,7 @@ export function PainelRota({ app, rota, maximizado, maximizar, finalizar }) {
     return envio.executar(async enviar => {
       try {
         const partida = await localizacao();
-        const trajeto = await enviar('/rotas/' + rota.persistida + '/reotimizar', 'POST',
+        const trajeto = await enviar<TrajetoServidor & { registro: RegistroRota }>('/rotas/' + rota.persistida + '/reotimizar', 'POST',
           { revisao: rota.revisao, origem: partida }, false, { timeout: 55000 });
         trajetoRecente.current = { ...trajeto, partida };
         app.atualizarRota(trajeto.registro);
@@ -325,24 +333,25 @@ export function PainelRota({ app, rota, maximizado, maximizar, finalizar }) {
     ...item, ponto: rota.posicoes?.[item.id ?? 'base'] ?? item.ponto,
     endereco: item.enderecoAlternativo ?? item.endereco
   }));
-  let partes = [];
+  let partes: ReturnType<typeof segmentosGoogle> = [];
   if (externa && (!Navegacao || modo === 'externa') && modo !== 'lista' && recurso.dados) {
     try { partes = segmentosGoogle(destinosExternos); } catch { partes = []; }
   }
   const trecho = Math.min(segmento, Math.max(0, partes.length - 1));
-  function abrirExterno(apenasProxima) {
+  function abrirExterno(apenasProxima: boolean) {
     return envio.executar(async () => {
       try {
         const parte = apenasProxima ? segmentosGoogle(destinosExternos.slice(0, 1))[0] : partes[trecho];
+        if (!parte) throw new Error('Trecho ausente');
         await Linking.openURL(parte.url);
       } catch {
-        throw new erros.ErroVisivel('Não foi possível abrir este trecho no Google Maps. Confira o endereço ou use a lista.');
+        throw new ErroVisivel('Não foi possível abrir este trecho no Google Maps. Confira o endereço ou use a lista.');
       }
     });
   }
-  function encerrar(acao) {
+  function encerrar(acao: 'cancelar' | 'finalizar') {
     if (!integrada) return finalizar();
-    return envio.executar(async enviar => {
+    void envio.executar(async enviar => {
       await enviar('/rotas/' + rota.persistida + '/' + acao, 'POST');
       finalizar();
     });
@@ -367,7 +376,7 @@ export function PainelRota({ app, rota, maximizado, maximizar, finalizar }) {
             <Botao titulo="Minimizar mapa" tipo="leve" onPress={() => maximizar(false)} />
           </View>
           {(!Navegacao || rota.mapa) && <Mapa rota={rota} />}
-          {rota.segundos !== undefined && <Texto>{Math.round(rota.segundos / 60)} min · {(rota.metros / 1000).toFixed(1).replace('.', ',')} km · retorno: {rota.retorno}</Texto>}
+          {rota.segundos !== undefined && <Texto>{Math.round(rota.segundos / 60)} min · {((rota.metros ?? 0) / 1000).toFixed(1).replace('.', ',')} km · retorno: {rota.retorno}</Texto>}
           {rota.baseValida === false && <Erro mensagem="A base da rota mudou. Use a lista ou planeje uma nova rota." />}
           {!!enderecosInvalidos.length && <Erro mensagem="Um endereço mudou. Confira as paradas sinalizadas antes de voltar a navegar." />}
           <Estado recurso={recurso}>
@@ -379,7 +388,7 @@ export function PainelRota({ app, rota, maximizado, maximizar, finalizar }) {
               </View>
               {externa && (!Navegacao || modo === 'externa') && modo !== 'lista' && <>
                 {!!partes.length && <>
-                  <Texto suave>Trecho {trecho + 1} de {partes.length} · até {partes[trecho].destinos.at(-1).nome}</Texto>
+                  <Texto suave>Trecho {trecho + 1} de {partes.length} · até {partes[trecho]?.destinos.at(-1)?.nome}</Texto>
                   <View style={estilo.linha}>
                     <Botao titulo="Trecho anterior" tipo="leve" disabled={trecho === 0} onPress={() => definirSegmento(trecho - 1)} />
                     <Botao titulo="Próximo trecho" tipo="leve" disabled={trecho + 1 >= partes.length} onPress={() => definirSegmento(trecho + 1)} />
@@ -395,7 +404,7 @@ export function PainelRota({ app, rota, maximizado, maximizar, finalizar }) {
                   'O Google Maps recalculará a ordem a partir da sua localização atual.', [
                     { text: 'Manter ordem', style: 'cancel' }, { text: 'Reotimizar', onPress: reotimizar }
                   ])} />}
-              {aguardando && <Botao titulo="Continuar com pendências nesta parada" disabled={envio.ocupado}
+              {aguardando && proxima && <Botao titulo="Continuar com pendências nesta parada" disabled={envio.ocupado}
                 onPress={() => envio.executar(() => trocarProgresso(proxima.id, 'continuar'))} />}
               {rota.paradas.map((item, i) => <View style={estilo.painel} key={item.id}>
                 <Text style={estilo.subtitulo}>{i + 1}. {iconeParada(item.itens).icone} {item.nome}</Text>
@@ -405,11 +414,11 @@ export function PainelRota({ app, rota, maximizado, maximizar, finalizar }) {
                 {continuadas.includes(item.id) && <Texto suave>Orientação avançada · pendências no Operacional</Texto>}
                 {item.itens.map(pet => {
                   const status = situacao.get(pet.id);
-                  const concluido = retirada ? ['RECEBIDO', 'ENTREGUE'].includes(status?.statusOperacional)
+                  const concluido = retirada ? ['RECEBIDO', 'ENTREGUE'].includes(status?.statusOperacional ?? '')
                     : status?.statusOperacional === 'ENTREGUE';
                   return <View style={estilo.linha} key={pet.id}>
                     <Texto>{pet.nome}{concluido ? retirada ? ' · Retirado' : ' · Entregue' : !pendente(pet.id) ? ' · Fora desta rota' : ''}</Texto>
-                    {!pulada(item) && pendente(pet.id) && <Botao tipo="leve" disabled={envio.ocupado}
+                    {!pulada(item) && status && pendente(pet.id) && <Botao tipo="leve" disabled={envio.ocupado}
                       titulo={(retirada ? 'Confirmar retirada de ' : 'Confirmar devolução de ') + pet.nome} onPress={() => {
                         if (retirada) return envio.executar(async enviar => {
                           await enviar('/atendimentos/' + pet.id + '/status', 'PATCH', { status: 'RECEBIDO' });
@@ -426,7 +435,7 @@ export function PainelRota({ app, rota, maximizado, maximizar, finalizar }) {
                 {(ativa(item) || pulada(item)) && <Botao tipo="leve" titulo={pulada(item) ? 'Reincluir nesta rota' : 'Pular parada'}
                   disabled={envio.ocupado} onPress={() => integrada ? envio.executar(async enviar => {
                     try {
-                      const atual = await enviar('/rotas/' + rota.persistida + '/paradas/' + item.id, 'PATCH', {
+                      const atual = await enviar<RegistroRota>('/rotas/' + rota.persistida + '/paradas/' + item.id, 'PATCH', {
                         revisao: rota.revisao, pulada: !pulada(item)
                       });
                       app.atualizarRota(atual);
@@ -455,7 +464,7 @@ export function PainelRota({ app, rota, maximizado, maximizar, finalizar }) {
       <Texto suave>{proxima ? 'Próxima parada · ' + proxima.nome : 'Toque para abrir a rota'}</Texto>
     </View>
   </Pressable>;
-  if (integrada) return <View style={maximizado ? {
+  if (rota.persistida) return <View style={maximizado ? {
     position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, zIndex: 5, elevation: 8, backgroundColor: cores.fundo
   } : { backgroundColor: cores.fundo }}>
     {Navegacao && <Navegacao destinos={recurso.dados ? fila : null}
@@ -476,17 +485,18 @@ export function PainelRota({ app, rota, maximizado, maximizar, finalizar }) {
   </>;
 }
 
-const resumo = [
+const resumo: [keyof Transportes, string][] = [
   ['retirados', 'Retirados pelo petshop'], ['entregues', 'Entregues pelo petshop'],
   ['retiradasPendentes', 'Retiradas do dia sem confirmação'], ['entregasPendentes', 'Devoluções pendentes ao corte']
 ];
-export function TransportesDia({ app, dia }) {
-  const recurso = useDados(app.requisitar, '/gestao/transportes/' + dia, app.versao);
+export function TransportesDia({ app, dia }: PropsTela & Paginas['transportesDia']) {
+  const recurso = useDados<Transportes>(app.requisitar, '/gestao/transportes/' + dia, app.versao);
+  const { dados } = recurso;
   return <Estado recurso={recurso}>
-    {recurso.dados && <>
+    {dados && <>
       <Texto suave>{dataBR(dia)} · Registros do Operacional</Texto>
       {resumo.map(([chave, titulo]) => {
-        const clientes = recurso.dados[chave];
+        const clientes = dados[chave];
         return <View key={chave} style={estilo.painel}>
           <Text style={estilo.subtitulo}>{titulo} · {clientes.reduce((total, c) => total + c.pets.length, 0)} pets</Text>
           {!clientes.length && <Texto suave>Nenhum registro.</Texto>}

@@ -1,6 +1,5 @@
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-const { assinatura, chegadaCorreta, segmentosGoogle, filaSerial, marcadoresRota } = require('../src/destinos.cjs');
+import assert from 'node:assert/strict';
+import { assinatura, chegadaCorreta, segmentosGoogle, filaSerial, marcadoresRota } from '../src/destinos';
 
 const casas = Array.from({ length: 12 }, (_, i) => ({
   id: i + 1, ordem: i + 1, nome: 'Tutor ' + i,

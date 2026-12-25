@@ -1,21 +1,23 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { View } from 'react-native';
 import { Botao, Campo, Erro, Estado, Texto, estilo, useDados, useEnvio } from './ui';
+import type { ConfiguracaoBase, Endereco, PropsTela } from './tipos';
 
-const campos = [
+type Formulario = Record<string, string | number | undefined> & { municipiosVizinhos: string };
+const campos: [string, string][] = [
   ['nome', 'Nome do petshop'], ['logradouro', 'Logradouro'], ['numero', 'Número'],
   ['complemento', 'Complemento'], ['bairro', 'Bairro'], ['municipio', 'Município'],
   ['uf', 'UF'], ['cep', 'CEP'], ['raioKm', 'Raio em km'], ['municipiosVizinhos', 'Municípios vizinhos na mesma UF (separados por vírgula)']
 ];
 
-function Editor({ app, atual, sugestao }) {
-  const [dados, definirDados] = useState({ raioKm: 30, ...atual?.endereco,
+function Editor({ app, atual, sugestao }: PropsTela & ConfiguracaoBase) {
+  const [dados, definirDados] = useState<Formulario>({ raioKm: 30, ...atual?.endereco,
     municipiosVizinhos: atual?.endereco.municipiosVizinhos.join(', ') ?? '' });
-  const [validado, definirValidado] = useState(null);
+  const [validado, definirValidado] = useState<{ endereco: string; placeId: string } | null>(null);
   const envio = useEnvio(app.requisitar);
-  function endereco() {
-    const campos = Object.fromEntries(Object.entries(dados).filter(([, valor]) => String(valor).trim()));
-    return { ...campos, uf: dados.uf?.trim().toUpperCase(), raioKm: Number(dados.raioKm),
+  function endereco(): Partial<Endereco> {
+    const campos = Object.fromEntries(Object.entries(dados).filter(([, valor]) => String(valor ?? '').trim()));
+    return { ...campos, uf: String(dados.uf ?? '').trim().toUpperCase() || undefined, raioKm: Number(dados.raioKm),
       municipiosVizinhos: dados.municipiosVizinhos.split(',').map(nome => nome.trim()).filter(Boolean) };
   }
   return <>
@@ -43,8 +45,8 @@ function Editor({ app, atual, sugestao }) {
   </>;
 }
 
-export function Petshop({ app }) {
-  const recurso = useDados(app.requisitar, '/configuracoes/petshop', app.versao);
+export function Petshop({ app }: PropsTela) {
+  const recurso = useDados<ConfiguracaoBase>(app.requisitar, '/configuracoes/petshop', app.versao);
   return <Estado recurso={recurso}>
     {recurso.dados && <Editor app={app} {...recurso.dados} />}
   </Estado>;

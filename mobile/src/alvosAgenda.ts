@@ -1,6 +1,15 @@
-const { instante } = require('./formatos.cjs');
+import { instante } from './formatos';
+import type { Atendimento, Bloco, Intervalo } from './tipos';
 
-function inicioLocal(dia) {
+export type Alvo = { id: string } & ({ bloco: Bloco; inicio?: undefined; fim?: undefined } | (Intervalo & { bloco?: undefined }));
+export type Arraste = { id: string } & (
+  { tipo: 'bloco'; bloco: Bloco; pai?: undefined; item?: undefined }
+  | { tipo: 'animal'; item: Atendimento; pai: string; bloco?: undefined });
+export interface Intencao {
+  acao?: 'livre' | 'animal' | 'troca'; texto?: string; esperados?: Bloco[]; adjacentes?: boolean; horarios?: Record<number, Intervalo>;
+}
+
+function inicioLocal(dia: string): string {
   try {
     return instante(dia + ' 00:00');
   } catch {
@@ -8,16 +17,16 @@ function inicioLocal(dia) {
   }
 }
 
-function limitesDia(dia) {
+function limitesDia(dia: string): [string, string] {
   const inicio = inicioLocal(dia);
   const proximo = new Date(dia + 'T12:00:00Z');
   proximo.setUTCDate(proximo.getUTCDate() + 1);
   return [inicio, inicioLocal(proximo.toISOString().slice(0, 10))];
 }
 
-function datasDosAlvos(blocos, dia) {
+function datasDosAlvos(blocos: Bloco[], dia: string): Alvo[] {
   const [inicio, fim] = limitesDia(dia);
-  const itens = [];
+  const itens: Alvo[] = [];
   let cursor = inicio;
   for (const bloco of blocos) {
     if (bloco.inicio > cursor) itens.push({ id: 'livre-' + cursor, inicio: cursor, fim: bloco.inicio });
@@ -28,24 +37,26 @@ function datasDosAlvos(blocos, dia) {
   return itens;
 }
 
-function destinoValido(arraste, alvo) {
+function destinoValido(arraste: Arraste | null | undefined, alvo: Alvo | null | undefined): boolean {
   if (!arraste || !alvo) return false;
-  if (!alvo.bloco) return true;
-  return arraste.tipo === 'animal' && arraste.item.blocoHorarioId !== alvo.bloco.id
-    && !alvo.bloco.atendimentos.some(atendimento => atendimento.animalId === arraste.item.animalId);
+  const { bloco } = alvo;
+  if (!bloco) return true;
+  return arraste.tipo === 'animal' && arraste.item.blocoHorarioId !== bloco.id
+    && !bloco.atendimentos.some(atendimento => atendimento.animalId === arraste.item.animalId);
 }
 
-function intencao(arraste, alvo, blocos, dia, trocaExplicita) {
+function intencao(arraste: Arraste | null, alvo: Alvo | null, blocos: Bloco[], dia: string, trocaExplicita: boolean): Intencao {
   if (!arraste || !alvo || arraste.id === alvo.id) return {};
-  if (!alvo.bloco) return { acao: 'livre', texto: 'Mover para o horário disponível' };
+  const { bloco: ocupado } = alvo;
+  if (!ocupado) return { acao: 'livre', texto: 'Mover para o horário disponível' };
   if (arraste.tipo === 'animal') {
-    if (arraste.item.blocoHorarioId === alvo.bloco.id) return {};
+    if (arraste.item.blocoHorarioId === ocupado.id) return {};
     return destinoValido(arraste, alvo)
       ? { acao: 'animal', texto: 'Mover animal para este horário' }
       : { texto: 'Este animal já está neste horário.' };
   }
   if (!trocaExplicita) return { texto: 'Horário ocupado. Aponte para o centro do bloco para trocar.' };
-  const selecionados = blocos.filter(bloco => bloco.id === arraste.bloco.id || bloco.id === alvo.bloco.id);
+  const selecionados = blocos.filter(bloco => bloco.id === arraste.bloco.id || bloco.id === ocupado.id);
   if (selecionados.length !== 2) return {};
   if (selecionados.some(bloco => bloco.atendimentos.some(item => item.statusOperacional === 'ENTREGUE'))) {
     return { texto: 'Um dos horários contém atendimento finalizado.' };
@@ -61,14 +72,14 @@ function intencao(arraste, alvo, blocos, dia, trocaExplicita) {
   const novoFimB = aInicio + bDuracao;
   const novoFimA = novoA + aDuracao;
   const outros = blocos.filter(bloco => !selecionados.includes(bloco));
-  const [inicioDia, fimDia] = limitesDia(dia).map(Date.parse);
+  const [inicioDia, fimDia] = limitesDia(dia).map(valor => Date.parse(valor));
   if (novoFimB > novoA || aInicio < inicioDia || novoFimA > fimDia || outros.some(bloco => {
     const inicio = Date.parse(bloco.inicio);
     const fim = Date.parse(bloco.fim);
     return (aInicio < fim && novoFimB > inicio) || (novoA < fim && novoFimA > inicio);
   })) return { texto: 'Um dos horários não cabe no espaço disponível para a troca.' };
 
-  const iso = valor => new Date(valor).toISOString();
+  const iso = (valor: number): string => new Date(valor).toISOString();
   return {
     acao: 'troca', texto: 'Trocar horários', esperados: selecionados, adjacentes,
     horarios: {
@@ -78,4 +89,4 @@ function intencao(arraste, alvo, blocos, dia, trocaExplicita) {
   };
 }
 
-module.exports = { datasDosAlvos, destinoValido, intencao };
+export { datasDosAlvos, destinoValido, intencao };

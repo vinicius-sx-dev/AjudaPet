@@ -2,8 +2,11 @@ import { Feedback, useFeedback } from './src/feedback';
 import { desativarPush, PreferenciaPush, usarPush } from './src/push';
 import { Inadimplencia, Notificacoes, RelatoriosInadimplencia } from './src/inadimplencia';
 import { Petshop } from './src/petshop';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, AppState, BackHandler, KeyboardAvoidingView, Image, Linking, Platform, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type ComponentRef, type ComponentType } from 'react';
+import {
+  ActivityIndicator, Animated, AppState, BackHandler, KeyboardAvoidingView, Image, Linking, Platform, ScrollView, Text, TextInput, View,
+  useWindowDimensions
+} from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Agenda, Operacional } from './src/agenda';
@@ -15,13 +18,21 @@ import { Animal, Clientes, Historico, Perfil, Servicos } from './src/clientes';
 import { Cadastro, FormAtendimento, FormBloco, FormEntrega, FormFinanceiro, FormServico } from './src/formularios';
 import { api, apagarRascunho, apagarSessao, lerRascunho, lerSessao, salvarRascunho, salvarSessao } from './src/api';
 import { Botao, Campo, Erro, Texto, cores, estilo, useEnvio } from './src/ui';
-import erros from './src/erros.cjs';
-import formatos from './src/formatos.cjs';
+import { ErroVisivel, mensagemDaFalha } from './src/erros';
+import { local, reais, whatsapp } from './src/formatos';
 
-const { local, reais, whatsapp } = formatos;
+import type {
+  CobrancaPreparada, Contexto, Opcoes, Paginas, PropsAba, PropsCadastro, Rascunho, RegistroRota, Requisitar, RotaEmUso
+} from './src/tipos';
+
+type Aba = 'Agenda' | 'Operacional' | 'Clientes' | 'Gestão';
+type TipoPagina = keyof Paginas;
+interface PaginaAberta { id: number; tipo: TipoPagina; titulo: string; props: object }
+
 const marca = require('./assets/ajudapet.jpg');
-const abas = ['Agenda', 'Operacional', 'Clientes', 'Gestão'];
-const paginas = {
+const abas: Aba[] = ['Agenda', 'Operacional', 'Clientes', 'Gestão'];
+// abrir() garante que cada tipo recebe as próprias props, por isso a tabela pode ser genérica aqui.
+const paginas: Partial<Record<TipoPagina, ComponentType<any>>> = {
   petshop: Petshop, inadimplencia: Inadimplencia, notificacoes: Notificacoes, relatoriosInadimplencia: RelatoriosInadimplencia,
   planejarRota: PlanejarRota, transportesDia: TransportesDia,
   balanco: Balanco, fechar: FecharDia, fechamentos: Fechamentos, ranking: Ranking, score: Score,
@@ -30,18 +41,18 @@ const paginas = {
   financeiro: FormFinanceiro, historico: Historico, perfil: Perfil, servico: FormServico, servicos: Servicos
 };
 
-function Login({ entrar, erroSessao }) {
+function Login({ entrar, erroSessao }: { entrar: (token: string) => void; erroSessao: string }) {
   const [login, definirLogin] = useState('');
   const [senha, definirSenha] = useState('');
   const envio = useEnvio(api);
-  const campoSenha = useRef(null);
+  const campoSenha = useRef<ComponentRef<typeof TextInput>>(null);
   const [visivel, definirVisivel] = useState(false);
   const [tentou, definirTentou] = useState(false);
   function enviar() {
     definirTentou(true);
     if (!login.trim() || !senha) return;
     return envio.executar(async () => {
-      const resultado = await api('/auth/login', { metodo: 'POST', dados: { login, senha } });
+      const resultado = await api<{ token: string }>('/auth/login', { metodo: 'POST', dados: { login, senha } });
       await salvarSessao(resultado.token);
       entrar(resultado.token);
     });
@@ -73,14 +84,14 @@ function Aplicacao() {
   const deslocamento = useRef(new Animated.Value(0)).current;
   const opacidade = useRef(new Animated.Value(1)).current;
   const indicador = useRef(new Animated.Value(0)).current;
-  const [rotaAtiva, definirRotaAtiva] = useState(null);
+  const [rotaAtiva, definirRotaAtiva] = useState<RotaEmUso | null>(null);
   const [mapaMaximizado, maximizarMapa] = useState(false);
-  const [token, definirToken] = useState(null);
+  const [token, definirToken] = useState<string | null>(null);
   const [iniciando, definirIniciando] = useState(true);
   const [erroSessao, definirErroSessao] = useState('');
-  const [aba, definirAba] = useState('Agenda');
-  const [visitadas, definirVisitadas] = useState(['Agenda']);
-  function trocarAba(nome) {
+  const [aba, definirAba] = useState<Aba>('Agenda');
+  const [visitadas, definirVisitadas] = useState<Aba[]>(['Agenda']);
+  function trocarAba(nome: Aba) {
     if (nome === aba) return;
     definirVisitadas(atuais => atuais.includes(nome) ? atuais : [...atuais, nome]);
     if (!reduzir) {
@@ -99,9 +110,9 @@ function Aplicacao() {
     else Animated.timing(indicador, { toValue: destino, duration: 180, useNativeDriver: true }).start();
   }, [aba, indicador, reduzir, width]);
   const [dia, mudarDia] = useState(() => local().slice(0, 10));
-  const [pilha, definirPilha] = useState([]);
+  const [pilha, definirPilha] = useState<PaginaAberta[]>([]);
   const [versao, definirVersao] = useState(0);
-  const [rascunho, definirRascunho] = useState(null);
+  const [rascunho, definirRascunho] = useState<Rascunho | null>(null);
   const [erroCobranca, definirErroCobranca] = useState('');
   const [cobrando, definirCobrando] = useState(false);
   const operacaoCobranca = useRef(false);
@@ -127,7 +138,8 @@ function Aplicacao() {
     definirErroSessao('A sessão expirou. Entre novamente.');
     apagarSessao().catch(() => {});
   }, []);
-  const requisitar = useCallback((rota, opcoes) => api(rota, { ...opcoes, token, expirar }), [token, expirar]);
+  const requisitar: Requisitar = useCallback(<T,>(rota: string, opcoes?: Opcoes) =>
+    api<T>(rota, { ...opcoes, token, expirar }), [token, expirar]);
 
   useEffect(() => {
     async function restaurar() {
@@ -140,7 +152,7 @@ function Aplicacao() {
           definirToken(sessao);
         }
       } catch (erro) {
-        definirErroSessao(erros.mensagemDaFalha(erro));
+        definirErroSessao(mensagemDaFalha(erro));
       } finally {
         definirIniciando(false);
       }
@@ -161,35 +173,36 @@ function Aplicacao() {
   const consultaRota = useRef(0);
   const [erroRota, definirErroRota] = useState('');
   const [rotaConsultada, definirRotaConsultada] = useState(false);
-  const aplicarRota = useCallback((registro, somenteAtual = false) => {
+  const aplicarRota = useCallback((registro: RegistroRota | null, somenteAtual = false) => {
     definirRotaAtiva(anterior => {
       if (somenteAtual && (!anterior || anterior.persistida !== registro?.id)) return anterior;
       if (registro?.status !== 'ATIVA') return anterior?.persistida ? null : anterior;
       const mesma = anterior?.persistida === registro.id;
-      if (mesma && (anterior.revisao > registro.revisao ||
+      if (mesma && ((anterior.revisao ?? 0) > registro.revisao ||
           (anterior.revisao === registro.revisao && anterior.modoNavegacao === (registro.modoNavegacao ?? anterior.modoNavegacao) &&
             anterior.baseValida === (registro.baseValida ?? anterior.baseValida) &&
             (anterior.enderecosInvalidos ?? []).join(',') === (registro.enderecosInvalidos ?? anterior.enderecosInvalidos ?? []).join(',')))) return anterior;
-      return { ...(mesma && { posicoes: anterior.posicoes }), ...registro.plano, retomada: !mesma || anterior?.retomada,
+      const nova: RotaEmUso = { ...(mesma && { posicoes: anterior.posicoes }), ...registro.plano, retomada: !mesma || anterior?.retomada,
         enderecosInvalidos: registro.enderecosInvalidos ?? anterior?.enderecosInvalidos ?? [],
         persistida: registro.id, revisao: registro.revisao, baseValida: registro.baseValida ?? anterior?.baseValida,
         modoNavegacao: registro.modoNavegacao ?? anterior?.modoNavegacao };
+      return nova;
     });
   }, []);
-  const recarregarRota = useCallback(async signal => {
+  const recarregarRota = useCallback(async (signal?: AbortSignal) => {
     const pedido = ++consultaRota.current;
     try {
-      const registro = await requisitar('/rotas/ativa', { signal });
+      const registro = await requisitar<RegistroRota | null>('/rotas/ativa', { signal });
       if (!signal?.aborted && pedido === consultaRota.current) {
         aplicarRota(registro);
         definirErroRota('');
         definirRotaConsultada(true);
       }
     } catch (erro) {
-      if (!signal?.aborted && pedido === consultaRota.current) definirErroRota(erros.mensagemDaFalha(erro));
+      if (!signal?.aborted && pedido === consultaRota.current) definirErroRota(mensagemDaFalha(erro));
     }
   }, [requisitar, aplicarRota]);
-  const atualizarRota = useCallback(registro => {
+  const atualizarRota = useCallback((registro: RegistroRota) => {
     consultaRota.current++;
     aplicarRota(registro, true);
     if (registro?.status === 'ATIVA' && registro.enderecosInvalidos === undefined) void recarregarRota();
@@ -229,7 +242,7 @@ function Aplicacao() {
     definirErroSessao('');
   }
 
-  async function tarefaCobranca(acao) {
+  async function tarefaCobranca(acao: () => Promise<void>) {
     if (operacaoCobranca.current) return;
     operacaoCobranca.current = true;
     definirCobrando(true);
@@ -237,16 +250,16 @@ function Aplicacao() {
     try {
       await acao();
     } catch (erro) {
-      definirErroCobranca(erros.mensagemDaFalha(erro));
+      definirErroCobranca(mensagemDaFalha(erro));
     } finally {
       operacaoCobranca.current = false;
       definirCobrando(false);
     }
   }
 
-  function cobrar(clienteId, nome) {
+  function cobrar(clienteId: number, nome: string) {
     return tarefaCobranca(async () => {
-      const snapshot = await requisitar('/clientes/' + clienteId + '/cobranca/preparar', { metodo: 'POST' });
+      const snapshot = await requisitar<CobrancaPreparada>('/clientes/' + clienteId + '/cobranca/preparar', { metodo: 'POST' });
       const pendente = { id: snapshot.id, clienteId, nome, valorTotal: snapshot.valorTotal };
       const url = whatsapp(snapshot.telefone, snapshot.mensagem);
       await salvarRascunho(pendente);
@@ -254,14 +267,15 @@ function Aplicacao() {
         await Linking.openURL(url);
       } catch {
         await apagarRascunho();
-        throw new erros.ErroVisivel('Não foi possível abrir o WhatsApp. Nenhuma cobrança foi confirmada. Confira o aplicativo e o telefone do cliente.');
+        throw new ErroVisivel('Não foi possível abrir o WhatsApp. Nenhuma cobrança foi confirmada. Confira o aplicativo e o telefone do cliente.');
       }
       definirRascunho(pendente);
     });
   }
 
-  function resolverCobranca(enviada) {
+  function resolverCobranca(enviada: boolean) {
     return tarefaCobranca(async () => {
+      if (!rascunho) return;
       if (enviada) await requisitar('/clientes/' + rascunho.clienteId + '/cobrancas', {
         metodo: 'POST', dados: { cobrancaId: rascunho.id }
       });
@@ -271,7 +285,7 @@ function Aplicacao() {
     });
   }
 
-  function abrir(tipo, titulo, props = {}) {
+  function abrir(tipo: TipoPagina, titulo: string, props: object = {}) {
     const id = ++sequenciaPaginas.current;
     definirPilha(atual => [...atual, { id, tipo, titulo, props }]);
   }
@@ -284,7 +298,7 @@ function Aplicacao() {
   function fecharPagina() {
     definirPilha(atual => atual.at(-1)?.id === pagina?.id ? atual.slice(0, -1) : atual);
   }
-  const app = {
+  const app: Contexto = {
     requisitar, versao, atualizar, abrir, voltar, rascunho, cobrando, cobrar, atualizarRota, recarregarRota,
     rotaEmAndamento: Boolean(rotaAtiva), rotaPendenteConsulta: !rotaConsultada, erroRota,
     abrirMapa: () => maximizarMapa(true),
@@ -299,8 +313,8 @@ function Aplicacao() {
     },
     concluir() { atualizar(); fecharPagina(); }
   };
-  const Tela = paginas[pagina?.tipo];
-  const telasPrincipais = [Agenda, Operacional, Clientes, Gestao];
+  const Tela = pagina && paginas[pagina.tipo];
+  const telasPrincipais: Record<Aba, ComponentType<PropsAba>> = {Agenda, Operacional, Clientes, Gestão: Gestao };
 
   if (iniciando) return <ActivityIndicator style={{ flex: 1 }} accessibilityLabel="Restaurando sessão" color={cores.marca} />;
   if (!token) return <Login erroSessao={erroSessao} entrar={sessao => { definirErroSessao(''); definirToken(sessao); }} />;
@@ -326,8 +340,8 @@ function Aplicacao() {
     </View>
     <Animated.View style={{ flex: 1, display: pagina ? 'none' : 'flex', opacity: opacidade,
       transform: [{ translateX: deslocamento }] }}>
-      {abas.map((nome, i) => {
-        const Principal = telasPrincipais[i];
+      {abas.map(nome => {
+        const Principal = telasPrincipais[nome];
         return visitadas.includes(nome) && <View key={nome} style={{ flex: 1, display: nome === aba ? 'flex' : 'none' }}
           accessibilityElementsHidden={nome !== aba} importantForAccessibility={nome === aba ? 'auto' : 'no-hide-descendants'}>
           <Principal app={app} dia={dia} mudarDia={mudarDia} />
@@ -337,7 +351,7 @@ function Aplicacao() {
     {pagina && <ScrollView key={pagina.id} style={{ flex: 1 }} contentContainerStyle={estilo.pagina} keyboardShouldPersistTaps="handled"
         keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}>
         {Tela && <Tela app={app} {...pagina.props} />}
-        {pagina.tipo === 'cadastro' && <Cadastro app={app} {...pagina.props} aoSalvar={fecharPagina} />}
+        {pagina.tipo === 'cadastro' && <Cadastro app={app} {...pagina.props as PropsCadastro} aoSalvar={fecharPagina} />}
         {pagina.tipo === 'config' && <>
           <Botao titulo="Endereço do petshop" onPress={() => abrir('petshop', 'Endereço do petshop')} />
           <Botao titulo={preferencias.sons ? 'Desativar sons' : 'Ativar sons'} tipo="leve" onPress={() => tarefaCobranca(() => alternar('sons'))} />

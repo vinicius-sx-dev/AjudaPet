@@ -1,6 +1,5 @@
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-const { instante, local, dinheiro, centavos, decimal, situacao, whatsapp } = require('../src/formatos.cjs');
+import assert from 'node:assert/strict';
+import { instante, local, dinheiro, centavos, decimal, situacao, whatsapp } from '../src/formatos';
 
 test('WhatsApp inclui DDI e escapa acentos, linhas, espaços, & e #', () => {
   const mensagem = 'Olá, João & Família #1!\nR$ 10,00';
@@ -31,8 +30,8 @@ test('local converte a meia-noite, rejeita data impossível e preserva centavos'
   assert.throws(() => dinheiro('0,001'));
 });
 
-const { datasDosAlvos, destinoValido } = require('../src/alvosAgenda.cjs');
-const { requisicao } = require('../src/requisicao.cjs');
+import { datasDosAlvos, destinoValido } from '../src/alvosAgenda';
+import { requisicao } from '../src/requisicao';
 
 test('alvos de arraste distinguem bloco, intervalo livre e animal duplicado', () => {
   const item = { id: 3, animalId: 4, blocoHorarioId: 7 };
@@ -47,20 +46,20 @@ test('alvos de arraste distinguem bloco, intervalo livre e animal duplicado', ()
   assert.equal(destinoValido({ tipo: 'bloco', bloco: blocoA }, meio), true);
 });
 
-test('cliente HTTP sinaliza sessão expirada, conflito e indisponibilidade', async t => {
+test('cliente HTTP sinaliza sessão expirada, conflito e indisponibilidade', async () => {
   let expirou = false;
-  const fetch = t.mock.method(globalThis, 'fetch', async () =>
+  const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () =>
     new Response(JSON.stringify({ erro: { mensagem: 'Sessão expirada' } }), { status: 401 }));
   await assert.rejects(requisicao('http://teste', '/agenda', { token: 'fixture', expirar: () => { expirou = true; } }), /sessão expirou/);
   assert.equal(expirou, true);
-  fetch.mock.mockImplementation(async () =>
+  fetch.mockImplementation(async () =>
     new Response(JSON.stringify({ erro: { mensagem: 'O intervalo se sobrepõe a um bloco da agenda.', requestId: 'fixture' } }), { status: 409 }));
   await assert.rejects(requisicao('http://teste', '/agenda'), { message: 'Esse horário já está ocupado. Escolha outro intervalo ou adicione o animal ao bloco existente.', status: 409, requestId: 'fixture' });
-  fetch.mock.mockImplementation(async () => { throw new TypeError('fetch failed'); });
+  fetch.mockImplementation(async () => { throw new TypeError('fetch failed'); });
   await assert.rejects(requisicao('http://teste', '/agenda'), /Não foi possível conectar/);
 });
 
-const { intencao } = require('../src/alvosAgenda.cjs');
+import { intencao } from '../src/alvosAgenda';
 
 test('prévia exige alvo explícito e calcula os dois horários com durações diferentes e folga', () => {
   const dia = '2026-12-05';
@@ -92,26 +91,25 @@ test('prévia recusa conflito com terceiro bloco e preserva remanejamento livre 
   assert.equal(intencao({ tipo: 'animal', item: { blocoHorarioId: 1, animalId: 9 } }, alvo, blocos, dia, false).acao, 'animal');
 });
 
-test('erro HTTP de formulário expõe campo conhecido e descarta mensagens técnicas', async t => {
-  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({
+test('erro HTTP de formulário expõe campo conhecido e descarta mensagens técnicas', async () => {
+  const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
     erro: { mensagem: 'Invalid input: stack trace', detalhes: { campo: 'nome', tipo: 'too_small' } }
   }), { status: 422 }));
   await assert.rejects(requisicao('http://teste', '/clientes'), { message: 'Informe o nome.', campo: 'nome' });
-  fetch.mock.mockImplementation(async () => new Response(JSON.stringify({
+  fetch.mockImplementation(async () => new Response(JSON.stringify({
     erro: { mensagem: 'Prisma ERROR SELECT ...' }
   }), { status: 500 }));
   await assert.rejects(requisicao('http://teste', '/clientes'), /Não foi possível concluir/);
-  fetch.mock.mockImplementation(async () => { throw new TypeError('fetch failed'); });
+  fetch.mockImplementation(async () => { throw new TypeError('fetch failed'); });
   await assert.rejects(requisicao('http://teste', '/clientes', { metodo: 'POST' }), /Não recebemos a confirmação/);
 });
 
-
-test('login, registro ausente e dados desatualizados têm orientação diferente', async t => {
-  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('{}', { status: 401 }));
+test('login, registro ausente e dados desatualizados têm orientação diferente', async () => {
+  const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}', { status: 401 }));
   await assert.rejects(requisicao('http://teste', '/auth/login', { metodo: 'POST' }), /Usuário ou senha incorretos/);
-  fetch.mock.mockImplementation(async () => new Response('{}', { status: 404 }));
+  fetch.mockImplementation(async () => new Response('{}', { status: 404 }));
   await assert.rejects(requisicao('http://teste', '/clientes/9'), /Este registro não está mais disponível/);
-  fetch.mock.mockImplementation(async () => new Response(JSON.stringify({
+  fetch.mockImplementation(async () => new Response(JSON.stringify({
     erro: { codigo: 'AGENDA_ATUALIZADA', mensagem: 'Configuração interna mudou.', requestId: 'teste' }
   }), { status: 409 }));
   await assert.rejects(requisicao('http://teste', '/agenda/blocos/troca', { metodo: 'POST' }), {

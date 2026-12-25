@@ -1,15 +1,18 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { Botao, Campo, Estado, Texto, cores, estilo, useDados } from './ui';
-import formatos from './formatos.cjs';
+import { reais, centavos, dataHora } from './formatos';
+import type {
+  Ajuste, AnimalComTutor, ClienteLista, ClientePerfil, Contexto, Divida, Extrato, HistoricoVisitas, Paginas, PropsTela, Saldos, Servico,
+  TipoMovimentacao
+} from './tipos';
 
-const { reais, centavos, dataHora } = formatos;
-const rotulos = {
+const rotulos: Record<TipoMovimentacao | Divida['statusPagamento'], string> = {
   PAGAMENTO: 'Pagamento', COMPENSACAO: 'Compensação',
   QUITADO: 'Quitado', PENDENTE: 'Pendente', PARCIALMENTE_QUITADO: 'Parcialmente quitado'
 };
 
-function Saldo({ cliente }) {
+function Saldo({ cliente }: { cliente: Saldos }) {
   return <>
     <Text style={[estilo.horario, { color: centavos(cliente.saldo) > 0n ? cores.ambar : cores.verde }]}>
       Saldo devedor: {reais(cliente.saldo)}
@@ -20,15 +23,15 @@ function Saldo({ cliente }) {
   </>;
 }
 
-function Cobrar({ app, cliente }) {
+function Cobrar({ app, cliente }: { app: Contexto; cliente: Saldos & { id: number; nome: string } }) {
   return <Botao titulo="Realizar cobrança" tipo="whatsapp"
     disabled={centavos(cliente.saldo) === 0n || app.cobrando || Boolean(app.rascunho)}
     onPress={() => app.cobrar(cliente.id, cliente.nome)} />;
 }
 
-export function Clientes({ app }) {
+export function Clientes({ app }: PropsTela) {
   const [busca, definirBusca] = useState('');
-  const recurso = useDados(app.requisitar, '/clientes?busca=' + encodeURIComponent(busca), app.versao);
+  const recurso = useDados<ClienteLista[]>(app.requisitar, '/clientes?busca=' + encodeURIComponent(busca), app.versao);
   return <ScrollView contentContainerStyle={estilo.pagina} keyboardShouldPersistTaps="handled">
     <View style={estilo.linha}>
       <Botao titulo="Lista" selecionado />
@@ -50,7 +53,7 @@ export function Clientes({ app }) {
   </ScrollView>;
 }
 
-function Frequencia({ historico }) {
+function Frequencia({ historico }: { historico: HistoricoVisitas }) {
   return <>
     <Texto>{historico.mes} neste mês · {historico.ano} neste ano · {historico.total} no total</Texto>
     {Object.entries(historico.porAno).sort().reverse().map(([ano, total]) => <Texto suave key={ano}>{ano}: {total} visitas</Texto>)}
@@ -66,17 +69,17 @@ function Frequencia({ historico }) {
   </>;
 }
 
-export function Historico({ app, rota }) {
+export function Historico({ app, rota }: PropsTela & Paginas['historico']) {
   const [inicio, definirInicio] = useState('');
   const [fim, definirFim] = useState('');
   const [consulta, definirConsulta] = useState('');
-  const recurso = useDados(app.requisitar, rota + consulta, app.versao);
+  const recurso = useDados<HistoricoVisitas>(app.requisitar, rota + consulta, app.versao);
   return <>
     <View style={estilo.linha}>
       <Campo rotulo="De (AAAA-MM-DD)" value={inicio} onChangeText={definirInicio} />
       <Campo rotulo="Até (AAAA-MM-DD)" value={fim} onChangeText={definirFim} />
       <Botao titulo="Filtrar visitas" tipo="leve" onPress={() => {
-        const filtros = [];
+        const filtros: string[] = [];
         if (inicio.trim()) filtros.push('inicio=' + encodeURIComponent(inicio.trim()));
         if (fim.trim()) filtros.push('fim=' + encodeURIComponent(fim.trim()));
         definirConsulta(filtros.length ? '?' + filtros.join('&') : '');
@@ -86,19 +89,20 @@ export function Historico({ app, rota }) {
   </>;
 }
 
-function Ajustes({ ajustes }) {
+function Ajustes({ ajustes }: { ajustes: Ajuste[] }) {
   return ajustes.map(ajuste => <Texto key={ajuste.id} suave>
     {dataHora(ajuste.createdAt)} · {reais(ajuste.valorAnterior)} → {reais(ajuste.valorPosterior)} · {ajuste.motivo}
   </Texto>);
 }
 
-function Financeiro({ app, clienteId }) {
+function Financeiro({ app, clienteId }: PropsTela & { clienteId: number }) {
   const rota = '/clientes/' + clienteId;
-  const recurso = useDados(app.requisitar, rota + '/financeiro', app.versao);
+  const recurso = useDados<Extrato>(app.requisitar, rota + '/financeiro', app.versao);
   const financeiro = recurso.dados;
   if (!financeiro) return <Estado recurso={recurso} />;
 
-  function abrirFinanceiro(nome, caminho, metodo, props) {
+  function abrirFinanceiro(nome: string, caminho: string, metodo: 'POST' | 'PATCH',
+    props?: Pick<Paginas['financeiro'], 'inicial' | 'correcao'>) {
     app.abrir('financeiro', nome, { rota: caminho, metodo, titulo: nome, ...props });
   }
 
@@ -149,9 +153,9 @@ function Financeiro({ app, clienteId }) {
   </>;
 }
 
-export function Perfil({ app, id }) {
+export function Perfil({ app, id }: PropsTela & Paginas['perfil']) {
   const rota = '/clientes/' + id;
-  const recurso = useDados(app.requisitar, rota, app.versao);
+  const recurso = useDados<ClientePerfil>(app.requisitar, rota, app.versao);
   const cliente = recurso.dados;
   return <Estado recurso={recurso}>{cliente && <>
     <View style={estilo.painel}>
@@ -176,9 +180,9 @@ export function Perfil({ app, id }) {
   </>}</Estado>;
 }
 
-export function Animal({ app, id }) {
+export function Animal({ app, id }: PropsTela & Paginas['animal']) {
   const rota = '/animais/' + id;
-  const recurso = useDados(app.requisitar, rota, app.versao);
+  const recurso = useDados<AnimalComTutor>(app.requisitar, rota, app.versao);
   const animal = recurso.dados;
   return <Estado recurso={recurso}>{animal && <>
     <Texto>Proprietário: {animal.cliente.nome}</Texto>
@@ -191,8 +195,8 @@ export function Animal({ app, id }) {
   </>}</Estado>;
 }
 
-export function Servicos({ app }) {
-  const recurso = useDados(app.requisitar, '/servicos', app.versao);
+export function Servicos({ app }: PropsTela) {
+  const recurso = useDados<Servico[]>(app.requisitar, '/servicos', app.versao);
   return <>
     <Botao titulo="Novo serviço" onPress={() => app.abrir('servico', 'Novo serviço')} />
     <Estado recurso={recurso} vazio={recurso.dados?.length === 0 && 'Nenhum serviço cadastrado.'}>

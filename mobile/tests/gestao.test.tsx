@@ -3,8 +3,8 @@ import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { Operacional } from '../src/agenda';
 import { FecharDia } from '../src/gestao';
 import { Ranking } from '../src/ranking';
-import { ErroVisivel } from '../src/erros.cjs';
-import formatos from '../src/formatos.cjs';
+import { ErroVisivel } from '../src/erros';
+import * as formatos from '../src/formatos';
 
 const resumo = {
   recebidos: 0, retiradasPetshop: 0, devolucoesPetshop: 0, aguardando: 0, pendentes: [],

@@ -48,7 +48,7 @@ const confirmarFechamento = objeto({ hash: z.string().regex(/^[a-f0-9]{64}$/), c
 const chaveSchema = z.string().regex(/^[a-zA-Z0-9_-]{16,80}$/, 'Informe uma chave de idempotência válida.')
   .transform(chave => chave.toLowerCase());
 
-interface OpcoesApp { segredo: string; log?: Log; prazoRotasMs?: number; googleMaps?: GoogleMaps }
+interface OpcoesApp { segredo: string; log?: Log; prazoRotasMs?: number; googleMaps?: GoogleMaps; proxies?: number }
 type Metodo = 'post' | 'patch' | 'delete';
 interface OpcoesEscrita<R> { status?: number; idempotente?: boolean; lerParametro?: (req: Request) => R }
 
@@ -56,11 +56,13 @@ declare module 'express-serve-static-core' {
   interface Request { requestId: string }
 }
 
-export function criarApp({ segredo, log = console, prazoRotasMs = 45000,
+export function criarApp({ segredo, log = console, prazoRotasMs = 45000, proxies = 0,
   googleMaps = criarGoogleMaps({ reservar: reservarUsoGoogle }) }: Partial<OpcoesApp> = {}) {
   if (!segredo || Buffer.byteLength(segredo) < 32) throw new Error('JWT_SECRET requer pelo menos 32 bytes.');
   const app = express();
   app.disable('x-powered-by');
+  // Atrás de um proxy, o IP real vem de X-Forwarded-For. Sem isso, o limite de login vale para todos juntos.
+  app.set('trust proxy', proxies);
   app.use((req, res, next) => {
     req.requestId = randomUUID();
     res.set('X-Request-Id', req.requestId);
@@ -89,7 +91,8 @@ export function criarApp({ segredo, log = console, prazoRotasMs = 45000,
       const dados = (schema ? schema.parse(req.body) : undefined) as S extends z.ZodType ? z.output<S> : undefined;
       const operacao = idempotente ? {
         chave: chaveSchema.parse(req.get('Idempotency-Key')),
-        escopo: `${metodo} ${rota} ${registro ?? ''}`, dados: serializar(dados)
+        escopo: `${metodo} ${rota} ${registro ?? ''}`, dados: serializar(dados),
+        aoRepetir: () => res.set('Idempotency-Replayed', 'true')
       } : undefined;
       const resultado = await mutacao(tx => acao(tx, registro, dados), operacao);
       if (status === 204) { res.sendStatus(204); return; }

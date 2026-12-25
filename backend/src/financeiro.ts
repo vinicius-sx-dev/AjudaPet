@@ -1,5 +1,5 @@
 import { dataBanco, politicaVencimento, vencimentoDe } from './vencimento.ts';
-import type { TipoMovimentacao } from '@prisma/client';
+import { Prisma, type TipoMovimentacao } from '@prisma/client';
 import { DateTime } from 'luxon';
 import { ausente, conflito, invalido, type Tx } from './db.ts';
 import { buscarAtendimento } from './agenda.ts';
@@ -38,6 +38,32 @@ export async function dividasCliente(tx: Tx, clienteId: number) {
       statusCobranca: saldo.gt(cobertura) ? 'NAO_COBRADO' : 'COBRADO'
     };
   });
+}
+
+// Mesma regra de dividasCliente, somada no banco para listas com muitos clientes.
+export async function saldosClientes(tx: Tx, ids: number[]): Promise<Map<number, ReturnType<typeof resumo>>> {
+  if (!ids.length) return new Map();
+  const linhas = await tx.$queryRaw<{ clienteId: number; saldo: Decimal; saldoNaoCobrado: Decimal }[]>`
+    SELECT Animal.clienteId AS clienteId, SUM(d.saldo) AS saldo,
+      SUM(GREATEST(d.saldo - d.cobertura, 0)) AS saldoNaoCobrado
+    FROM (
+      SELECT Divida.atendimentoId,
+        Divida.valorAtual - COALESCE((
+          SELECT SUM(Abatimento.valor) FROM Abatimento
+          JOIN Movimentacao ON Movimentacao.id = Abatimento.movimentacaoId
+          WHERE Abatimento.dividaId = Divida.id AND Movimentacao.estornadaEm IS NULL), 0) AS saldo,
+        COALESCE((
+          SELECT MAX(CobrancaDivida.coberturaVigente) FROM CobrancaDivida
+          JOIN Cobranca ON Cobranca.id = CobrancaDivida.cobrancaId
+          WHERE CobrancaDivida.dividaId = Divida.id AND Cobranca.confirmadaEm IS NOT NULL), 0) AS cobertura
+      FROM Divida
+    ) d
+    JOIN Atendimento ON Atendimento.id = d.atendimentoId
+    JOIN Animal ON Animal.id = Atendimento.animalId
+    WHERE Animal.clienteId IN (${Prisma.join(ids)})
+    GROUP BY Animal.clienteId`;
+  return new Map(linhas.map(({ clienteId, saldo, saldoNaoCobrado }) =>
+    [clienteId, { saldo: new Decimal(saldo), saldoNaoCobrado: new Decimal(saldoNaoCobrado) }]));
 }
 
 export function resumo(dividas: { saldo: Decimal; saldoNaoCobrado: Decimal }[]) {

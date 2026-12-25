@@ -81,7 +81,7 @@ test('FEC-01/03 meia-noite, manhã, tarde e noite têm prévia e confirmam manua
   const registros = [];
   const findMany = async () => [];
   const tx = {
-    divida: { findMany }, movimentacao: { findMany }, atendimento: { findMany },
+    $queryRaw: async () => [], divida: { findMany }, movimentacao: { findMany }, atendimento: { findMany },
     fechamentoDiario: {
       findFirst: async () => registros.at(-1),
       create: async ({ data }) => { registros.push(data); return data; }

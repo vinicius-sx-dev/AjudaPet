@@ -1,7 +1,7 @@
 import { DateTime } from 'luxon';
 import { ausente, invalido, type Tx } from './db.ts';
 import { atendimentoDetalhes } from './agenda.ts';
-import { clienteExistente, dividasCliente, resumo } from './financeiro.ts';
+import { clienteExistente, dividasCliente, resumo, saldosClientes } from './financeiro.ts';
 import { diaLocal, fuso } from './validacao.ts';
 
 export async function clientes(tx: Tx, busca?: string) {
@@ -12,10 +12,8 @@ export async function clientes(tx: Tx, busca?: string) {
     include: { _count: { select: { animais: true } } },
     orderBy: [{ nome: 'asc' }, { id: 'asc' }]
   });
-  return Promise.all(lista.map(async cliente => ({
-    ...cliente,
-    ...resumo(await dividasCliente(tx, cliente.id))
-  })));
+  const saldos = await saldosClientes(tx, lista.map(cliente => cliente.id));
+  return lista.map(cliente => ({ ...cliente, ...(saldos.get(cliente.id) ?? resumo([])) }));
 }
 
 export async function perfil(tx: Tx, id: number) {

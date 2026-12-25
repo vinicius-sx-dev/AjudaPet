@@ -7,7 +7,9 @@ try {
   if (!process.env.DATABASE_URL?.startsWith('mysql://')) throw new Error('DATABASE_URL deve indicar um banco MySQL.');
   const porta = Number(process.env.PORT || 4000);
   if (!Number.isInteger(porta) || porta < 1 || porta > 65535) throw new Error('PORT inválida.');
-  const app = criarApp({ segredo: process.env.JWT_SECRET ?? '' });
+  const proxies = Number(process.env.TRUST_PROXY || 0);
+  if (!Number.isInteger(proxies) || proxies < 0 || proxies > 5) throw new Error('TRUST_PROXY deve ser o número de proxies, de 0 a 5.');
+  const app = criarApp({ segredo: process.env.JWT_SECRET ?? '', proxies });
   await db.$connect();
   const pararRecorrencias = process.env.RECORRENCIAS_WORKER === '0' ? async () => {} : iniciarRecorrencias();
   const pararInadimplencia = process.env.INADIMPLENCIA_WORKER === '1' ? iniciarInadimplencia() : async () => {};

@@ -30,7 +30,8 @@ try {
   executar(prisma, 'migrate', 'deploy');
   executar('prisma/seed.ts');
   executar('prisma/seed.ts');
-  executar('--test', '--test-concurrency=1', 'tests/api.integration.ts', 'tests/gestao.integration.ts', 'tests/rotas.integration.ts');
+  executar('--test', '--test-concurrency=1', 'tests/api.integration.ts', 'tests/gestao.integration.ts', 'tests/rotas.integration.ts',
+    'tests/verificacao.integration.ts');
 } catch (erro) {
   if (!erro.status) console.error(erro.message);
   process.exitCode = erro.status || 1;

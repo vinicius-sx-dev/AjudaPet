@@ -6,7 +6,7 @@ import jwt from 'jsonwebtoken';
 import { criarApp } from '../src/app.ts';
 import { db } from '../src/db.ts';
 import { reservarUsoGoogle } from '../src/rotas.ts';
-import { hoje } from '../src/validacao.ts';
+import { diaLocal, hoje } from '../src/validacao.ts';
 
 const banco = new URL(process.env.DATABASE_URL);
 if (!['127.0.0.1', 'localhost', '[::1]'].includes(banco.hostname) || !banco.pathname.endsWith('_test')) {
@@ -20,6 +20,8 @@ const provider = {
   rota: async () => ({ ordem: [0], metros: 20, segundos: 10, linha: '' }),
   mapa: async () => 'imagem'
 };
+// A retirada só vale para blocos do dia corrente.
+const blocoDeHoje = () => ({ inicio: { lte: new Date() }, fim: { gte: diaLocal(hoje()).toJSDate() } });
 let servidor;
 let base;
 before(async () => {
@@ -130,7 +132,7 @@ test('GEO/RT V2 confirma base, persiste uma rota ativa e mantém o pet pendente 
     });
     assert.equal((await chamar('/configuracoes/petshop')).atual.revisao, configuracao.revisao);
     const visita = await db.atendimento.findFirstOrThrow({ where: {
-      modalidadeRetirada: 'PETSHOP', statusOperacional: 'AGUARDANDO'
+      modalidadeRetirada: 'PETSHOP', statusOperacional: 'AGUARDANDO', bloco: blocoDeHoje()
     }, include: { animal: { include: { cliente: true } } } });
     const cliente = visita.animal.cliente;
     const { candidatos } = await import('../src/rotas.ts');
@@ -168,7 +170,7 @@ test('GEO/RT V2 confirma base, persiste uma rota ativa e mantém o pet pendente 
 
 test('R01/R05 reotimização explícita muda só pendências e rejeita revisão velha antes de calcular', async () => {
   const visita = await db.atendimento.findFirstOrThrow({ where: {
-    modalidadeRetirada: 'PETSHOP', statusOperacional: 'AGUARDANDO'
+    modalidadeRetirada: 'PETSHOP', statusOperacional: 'AGUARDANDO', bloco: blocoDeHoje()
   }, include: { animal: true } });
   const cliente = await chamar('/clientes', { metodo: 'POST', status: 201,
     dados: { nome: 'Tutor Reotimização', endereco: 'Rua Dois', telefone: '5541900000000' } });
@@ -228,7 +230,7 @@ test('R10 prazo agregado aborta o provedor e libera a resposta 504', async () =>
   await once(temporario, 'listening');
   try {
     const visita = await db.atendimento.findFirstOrThrow({ where: {
-      modalidadeRetirada: 'PETSHOP', statusOperacional: 'AGUARDANDO'
+      modalidadeRetirada: 'PETSHOP', statusOperacional: 'AGUARDANDO', bloco: blocoDeHoje()
     }, include: { animal: true } });
     const res = await fetch('http://127.0.0.1:' + temporario.address().port + '/rotas/calcular', {
       method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },

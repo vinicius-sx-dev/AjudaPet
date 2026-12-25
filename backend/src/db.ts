@@ -5,7 +5,7 @@ export const db = new PrismaClient();
 export type Tx = Prisma.TransactionClient;
 export type Decimal = Prisma.Decimal;
 export type Log = Pick<Console, 'info' | 'error'>;
-export interface Operacao { chave: string; escopo: string; dados: unknown }
+export interface Operacao { chave: string; escopo: string; dados: unknown; aoRepetir?: () => void }
 
 export function snapshot<T>(executar: (tx: Tx) => Promise<T>): Promise<T> {
   return db.$transaction(executar, { isolationLevel: 'RepeatableRead', maxWait: 5000, timeout: 15000 });
@@ -59,11 +59,12 @@ export function mutacao(executar: (tx: Tx) => Promise<unknown>, operacao?: Opera
     const linhas = await tx.$queryRaw<{ id: number }[]>`SELECT id FROM Administrador WHERE id = ${1} FOR UPDATE`;
     if (linhas.length !== 1) throw new Error('Administrador inicial ausente');
     if (!operacao) return executar(tx);
-    const { chave, escopo, dados } = operacao;
+    const { chave, escopo, dados, aoRepetir } = operacao;
     const assinatura = createHash('sha256').update(JSON.stringify([escopo, ordenar(dados)])).digest('hex');
     const anterior = await tx.operacao.findUnique({ where: { chave } });
     if (anterior) {
       if (anterior.assinatura !== assinatura) throw conflito('Esta chave já foi usada com outros dados.');
+      aoRepetir?.();
       return anterior.resultado;
     }
     const resultado = serializar(await executar(tx)) as Prisma.InputJsonValue;

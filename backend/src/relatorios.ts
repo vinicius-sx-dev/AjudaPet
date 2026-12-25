@@ -12,14 +12,37 @@ const minimo = (a: Date, b: Date): Date => a < b ? a : b;
 type Fatos = Awaited<ReturnType<typeof fatos>>;
 type Estado = ReturnType<typeof estadoDivida>;
 
+// Uma dívida já quitada e sem evento desde o início soma zero em todos os indicadores do período.
+// Deixá-la fora evita carregar o histórico inteiro a cada prévia.
+async function dividasRelevantes(tx: Tx, inicio: Date, corte: Date): Promise<number[]> {
+  const linhas = await tx.$queryRaw<{ id: number }[]>`
+    SELECT Divida.id AS id FROM Divida
+    JOIN Atendimento ON Atendimento.id = Divida.atendimentoId
+    LEFT JOIN (
+      SELECT Abatimento.dividaId,
+        SUM(IF(Movimentacao.estornadaEm IS NULL, Abatimento.valor, 0)) AS abatido,
+        MAX(GREATEST(Abatimento.createdAt, Movimentacao.createdAt,
+          COALESCE(Movimentacao.estornadaEm, Movimentacao.createdAt))) AS ultimoEvento
+      FROM Abatimento JOIN Movimentacao ON Movimentacao.id = Abatimento.movimentacaoId
+      GROUP BY Abatimento.dividaId
+    ) baixas ON baixas.dividaId = Divida.id
+    WHERE Divida.createdAt < ${corte} AND Atendimento.entregueEm < ${corte} AND (
+      Divida.createdAt >= ${inicio} OR Atendimento.entregueEm >= ${inicio}
+      OR Divida.valorAtual <> COALESCE(baixas.abatido, 0) OR baixas.ultimoEvento >= ${inicio}
+      OR EXISTS (SELECT 1 FROM AjusteFinanceiro
+        WHERE AjusteFinanceiro.dividaId = Divida.id AND AjusteFinanceiro.createdAt >= ${inicio}))`;
+  return linhas.map(({ id }) => id);
+}
+
 async function fatos(tx: Tx, inicio: Date, corte: Date, fimPlanejado: Date) {
   const fim = { lt: corte };
   const animal = {
     select: { id: true, nome: true, clienteId: true, cliente: { select: { nome: true } } }
   } satisfies Prisma.AtendimentoSelect['animal'];
+  const ids = await dividasRelevantes(tx, inicio, corte);
   const [dividas, movimentos, operacao] = await Promise.all([
     tx.divida.findMany({
-      where: { createdAt: fim, atendimento: { entregueEm: fim } },
+      where: { id: { in: ids } },
       orderBy: { id: 'asc' },
       include: { ...fatosDivida, atendimento: { select: {
         id: true, entregueEm: true, animal,
@@ -38,7 +61,7 @@ async function fatos(tx: Tx, inicio: Date, corte: Date, fimPlanejado: Date) {
         { bloco: { inicio: { lt: fimPlanejado }, fim: { gt: inicio } } },
         { recebidoEm: fim, OR: [{ entregueEm: null }, { entregueEm: { gte: inicio } }] }
       ] },
-      select: { id: true, animal, valorPrevisto: true, recebidoEm: true, entregueEm: true,
+      select: { id: true, createdAt: true, animal, valorPrevisto: true, recebidoEm: true, entregueEm: true,
         modalidadeRetirada: true, modalidadeDevolucao: true, bloco: { select: { inicio: true, fim: true } } },
       orderBy: { id: 'asc' }
     })
@@ -81,7 +104,6 @@ export function resumir({ dividas, movimentos, operacao }: Fatos, inicio: Date, 
       servicos.set(linha.servicoId, item);
     }
   }
-  // @ts-expect-error createdAt não é selecionado em fatos(). Defeito herdado, corrigido no commit seguinte.
   const previstos = operacao.filter(a => a.bloco.inicio < fimPlanejado && a.bloco.fim > inicio && a.createdAt < corte);
   const recebidos = operacao.filter(a => dentro(a.recebidoEm, inicio, corte));
   const pendentes = operacao.filter(a => a.recebidoEm && a.recebidoEm < corte && (!a.entregueEm || a.entregueEm >= corte));

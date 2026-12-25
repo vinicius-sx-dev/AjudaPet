@@ -48,6 +48,7 @@ test('administrador ausente impede mutação e erro de callback não grava resul
 });
 function cadastros() {
   return {
+    $queryRaw: async () => [],
     cliente: { findMany: mock.fn(async () => [{ id: 1, nome: 'Maria' }]), findUnique: async () => ({ id: 1, animais: [] }) },
     animal: { findUnique: async () => ({ id: 4 }) },
     divida: { findMany: async () => [] },

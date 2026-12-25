@@ -209,7 +209,8 @@ export function operacional(data: unknown) {
     { bloco: sobreposicao(dia.toJSDate(), dia.plus({ days: 1 }).startOf('day').toJSDate()) }
   ];
   if (dia.toISODate() === hoje()) {
-    filtro.push({ statusOperacional: 'RECEBIDO', recebidoEm: { lt: dia.toJSDate() } });
+    // Inclui recebidos de dias anteriores e os que chegaram antes do dia agendado.
+    filtro.push({ statusOperacional: 'RECEBIDO' });
   }
   return db.atendimento.findMany({
     where: { OR: filtro },

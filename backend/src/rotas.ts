@@ -60,8 +60,11 @@ function agrupar<T extends ComTutor>(itens: T[]) {
 
 export async function candidatos(tx: Tx, tipo: TipoRota, blocoId?: number | null, agora = new Date(), ids?: number[]): Promise<Candidato[]> {
   if (tipo === 'retirada' && !blocoId) return [];
+  const hoje = diaLocal(iso(DateTime.fromJSDate(agora, { zone: fuso })));
   const filtro: Prisma.AtendimentoWhereInput = tipo === 'retirada' ? {
-    blocoHorarioId: blocoId ?? undefined, statusOperacional: 'AGUARDANDO', modalidadeRetirada: 'PETSHOP'
+    blocoHorarioId: blocoId ?? undefined,
+    bloco: { inicio: { lt: hoje.plus({ days: 1 }).toJSDate() }, fim: { gt: hoje.toJSDate() } },
+    statusOperacional: 'AGUARDANDO', modalidadeRetirada: 'PETSHOP'
   } : { statusOperacional: 'RECEBIDO', modalidadeDevolucao: 'PETSHOP', recebidoEm: { lte: agora } };
   const itens = await tx.atendimento.findMany({
     where: { ...filtro, ...(ids && { animal: { clienteId: { in: ids } } }) },

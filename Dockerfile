@@ -12,7 +12,10 @@ COPY backend/prisma ./prisma
 RUN npm ci --include=dev
 RUN npx prisma generate
 
+COPY backend/tsconfig*.json ./
 COPY backend/src ./src
+
+RUN npm run build
 
 ENV NODE_ENV=production
 ENV PORT=4000

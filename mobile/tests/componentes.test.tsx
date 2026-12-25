@@ -182,9 +182,11 @@ test('histórico filtra período e catálogo permite editar', async () => {
 test('seletor de dia valida datas e muda mês corretamente', () => {
   const mudarDia = jest.fn();
   const tela = render(<SeletorDia dia="2026-12-31" mudarDia={mudarDia} />);
-  fireEvent.press(tela.getByText('Dia seguinte'));
+  fireEvent.press(tela.getByRole('button', { name: 'Dia seguinte' }));
   expect(mudarDia).toHaveBeenCalledWith('2027-01-01');
-  fireEvent.changeText(tela.getByLabelText('Escolher data'), '30/02/2026');
+  expect(tela.queryByText('Ir para data')).toBeNull();
+  fireEvent.press(tela.getByRole('button', { name: /^Escolher outra data/ }));
+  fireEvent.changeText(tela.getByLabelText('Data (DD/MM/AAAA)'), '30/02/2026');
   fireEvent.press(tela.getByText('Ir para data'));
   expect(tela.getByRole('alert')).toBeTruthy();
 });

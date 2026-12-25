@@ -73,6 +73,19 @@ function dataHora(valor: string): string {
   return dataBR(dia) + ' às ' + hora;
 }
 
+// No próprio dia basta a hora. A data só aparece quando o intervalo cruza a meia-noite.
+function faixaHoraria(inicio: string, fim: string, dia: string): string {
+  const mostrar = (valor: string): string => {
+    const [data = '', hora = ''] = local(valor).split(' ');
+    return data === dia ? hora : dataBR(data).slice(0, 5) + ' ' + hora;
+  };
+  return mostrar(inicio) + ' – ' + mostrar(fim);
+}
+
+const semana = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const diaSemana = (dia: string): string => semana[new Date(dia + 'T12:00:00Z').getUTCDay()] ?? '';
+const contar = (total: number, singular: string, plural: string): string => total + ' ' + (total === 1 ? singular : plural);
+
 function whatsapp(telefone: string, mensagem: string): string {
   if (!/^[1-9]\d{7,14}$/.test(telefone)) throw new ErroVisivel('Confira o WhatsApp do cliente, incluindo DDI e DDD.');
   return 'https://wa.me/' + telefone + '?text=' + encodeURIComponent(mensagem);
@@ -88,4 +101,4 @@ function situacao(item: { statusOperacional: Status; modalidadeRetirada: Modalid
   return item.modalidadeDevolucao === 'PETSHOP' ? 'Devolvido' : 'Entregue';
 }
 
-export { local, instante, dinheiro, centavos, decimal, reais, dataBR, dataISO, somarDias, entradaLocal, dataHora, whatsapp, situacao };
+export { local, instante, dinheiro, centavos, decimal, reais, dataBR, dataISO, somarDias, entradaLocal, dataHora, faixaHoraria, diaSemana, contar, whatsapp, situacao };

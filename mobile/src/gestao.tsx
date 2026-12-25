@@ -3,7 +3,7 @@ import { ScrollView, Text, View } from 'react-native';
 import { SeletorDia } from './agenda';
 import { Botao, Campo, Erro, Estado, Texto, cores, estilo, useDados, useEnvio, type Recurso } from './ui';
 import { mensagemDaFalha } from './erros';
-import { dataHora, dataISO, reais, local, somarDias } from './formatos';
+import { contar, dataHora, dataISO, reais, local, somarDias } from './formatos';
 import type { BalancoSemanal, Contexto, Fechamento, Pagina, Paginas, PreviaFechamento, PropsTela, ResumoPeriodo } from './tipos';
 
 const hoje = () => local().slice(0, 10);
@@ -27,7 +27,7 @@ export function Gestao({ app }: PropsTela) {
     <Estado recurso={recurso}>
       {recurso.dados && <View style={estilo.painel}>
         <Text style={estilo.subtitulo}>Hoje · {exibirDia(recurso.dados.dataLocal)}</Text>
-        <Texto>{recurso.dados.resumo.entregas} entregas · {recurso.dados.resumo.pendentes.length} aguardando devolução</Texto>
+        <Texto>{contar(recurso.dados.resumo.entregas, 'entrega', 'entregas')} · {recurso.dados.resumo.pendentes.length} aguardando devolução</Texto>
         <Texto>Faturado {reais(recurso.dados.resumo.faturado)}</Texto>
       </View>}
     </Estado>
@@ -45,7 +45,7 @@ function Indicadores({ resumo }: { resumo: ResumoPeriodo }) {
     <View style={estilo.painel}>
       <Text style={estilo.subtitulo}>Serviços entregues</Text>
       <Texto>Faturado {reais(resumo.faturado)}</Texto>
-      <Texto>{resumo.entregas} entregas · {resumo.pets} pets · {resumo.clientes} clientes</Texto>
+      <Texto>{contar(resumo.entregas, 'entrega', 'entregas')} · {contar(resumo.pets, 'pet', 'pets')} · {contar(resumo.clientes, 'cliente', 'clientes')}</Texto>
       <Texto>Ticket médio {resumo.ticketMedio === null ? 'indisponível' : reais(resumo.ticketMedio)}</Texto>
       <Texto suave>Previsão da agenda · {resumo.previstos} visitas · {reais(resumo.previsao)}</Texto>
       {resumo.servicos.map(s => <View key={s.id}>

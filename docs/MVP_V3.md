@@ -28,14 +28,14 @@ A frequência considera apenas atendimentos entregues, contados pela data efetiv
 
 | Regra | Código |
 | --- | --- |
-| Segurança, rotas e validação | `backend/src/app.js`, `backend/src/validacao.js` |
-| Blocos, atendimento e operacional | `backend/src/agenda.js` |
-| FIFO, correção e snapshots | `backend/src/financeiro.js` |
-| Cadastros, busca e frequência | `backend/src/cadastros.js` |
-| Transação e repetição segura | `backend/src/db.js` |
-| Telas de agenda e acompanhamento | `mobile/src/agenda.js` |
-| Formulários e atalhos de cadastro | `mobile/src/formularios.js` |
-| Clientes, catálogo, visitas e financeiro | `mobile/src/clientes.js` |
-| Sessão e retorno do WhatsApp | `mobile/App.js`, `mobile/src/api.js` |
+| Segurança, rotas e validação | `backend/src/app.ts`, `backend/src/validacao.ts` |
+| Blocos, atendimento e operacional | `backend/src/agenda.ts` |
+| FIFO, correção e snapshots | `backend/src/financeiro.ts` |
+| Cadastros, busca e frequência | `backend/src/cadastros.ts` |
+| Transação e repetição segura | `backend/src/db.ts` |
+| Telas de agenda e acompanhamento | `mobile/src/agenda.tsx` |
+| Formulários e atalhos de cadastro | `mobile/src/formularios.tsx` |
+| Clientes, catálogo, visitas e financeiro | `mobile/src/clientes.tsx` |
+| Sessão e retorno do WhatsApp | `mobile/App.tsx`, `mobile/src/api.ts` |
 
 As mutações usam uma transação interativa Prisma com `ReadCommitted` e bloqueiam a linha fixa do administrador com `SELECT ... FOR UPDATE` antes de consultar ou alterar os dados relevantes. Assim duas instâncias da API compartilham a mesma serialização no MySQL. A unicidade de atendimento por animal/bloco e dívida por atendimento também existe no schema. Nas operações com chave, o resultado e a assinatura do payload são persistidos na mesma transação. Uma falha reverte o registro do resultado junto com o restante.

@@ -23,16 +23,18 @@ export const estilo = StyleSheet.create({
   suave: { fontSize: 14, color: cores.suave, lineHeight: 20 },
   linha: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
   campo: { minHeight: 48, borderColor: cores.campoBorda, borderWidth: 1, borderRadius: 12, padding: 11, color: cores.texto, backgroundColor: cores.cartao },
-  botao: { minHeight: 48, paddingVertical: 10, paddingHorizontal: 13, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
+  botao: { minHeight: 48, minWidth: 48, paddingVertical: 10, paddingHorizontal: 13, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
   erro: { color: cores.vermelho, backgroundColor: cores.vermelhoClaro, borderRadius: 12, padding: 8, fontSize: 14 }
 });
 
 interface PropsBotao {
   titulo: string; onPress?: (evento: GestureResponderEvent) => unknown; disabled?: boolean;
   tipo?: 'primario' | 'leve' | 'perigo' | 'verde' | 'whatsapp'; selecionado?: boolean; compacto?: boolean; icone?: string;
+  // Usado quando o texto visível é curto demais para o leitor de tela.
+  rotulo?: string; expandido?: boolean;
 }
 
-export function Botao({ titulo, onPress, disabled, tipo = 'primario', selecionado, compacto, icone }: PropsBotao) {
+export function Botao({ titulo, onPress, disabled, tipo = 'primario', selecionado, compacto, icone, rotulo, expandido }: PropsBotao) {
   const leve = tipo === 'leve';
   const { emitir, reduzir: movimentoReduzido } = useFeedback();
   const escala = useRef(new Animated.Value(1)).current;
@@ -41,13 +43,14 @@ export function Botao({ titulo, onPress, disabled, tipo = 'primario', selecionad
   };
   const cor = tipo === 'perigo' ? cores.vermelho : tipo === 'verde' ? cores.verde : tipo === 'whatsapp' ? cores.whatsapp : cores.marca;
   return <Pressable
-    accessibilityRole="button" accessibilityLabel={titulo} accessibilityState={{ disabled: Boolean(disabled), selected: Boolean(selecionado) }}
+    accessibilityRole="button" accessibilityLabel={rotulo ?? titulo}
+    accessibilityState={{ disabled: Boolean(disabled), selected: Boolean(selecionado), ...(expandido !== undefined && { expanded: expandido }) }}
     disabled={disabled} onPress={onPress && (evento => { emitir('toque'); onPress(evento); })}
     onPressIn={() => animar(0.98, 80)} onPressOut={() => animar(1, 130)}
     style={({ pressed }) => [estilo.botao, compacto && { flex: 1, paddingHorizontal: 2, paddingVertical: 5, minHeight: 48 }, { backgroundColor: leve ? cores.marcaClara : pressed && cor === cores.marca ? cores.marcaPressionada : cor, opacity: disabled ? 0.45 : pressed && (leve || cor !== cores.marca) ? 0.78 : 1 }]}
   ><Animated.View style={{ alignItems: 'center', transform: [{ scale: escala }] }}>
     {icone && <Text accessible={false} style={{ color: leve ? cores.marcaPressionada : cores.cartao, fontSize: 16 }}>{icone}</Text>}
-    <Text style={{ color: leve ? cores.marcaPressionada : cores.cartao, fontWeight: '700', fontSize: compacto ? 12 : 14 }}>{titulo}</Text>
+    <Text style={{ color: leve ? cores.marcaPressionada : cores.cartao, fontWeight: '700', fontSize: compacto ? 12 : 14 }} numberOfLines={compacto ? 1 : undefined}>{titulo}</Text>
     </Animated.View>
   </Pressable>;
 }

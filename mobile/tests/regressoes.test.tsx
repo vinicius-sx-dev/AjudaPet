@@ -11,7 +11,7 @@ import { Cobranca, Historico } from '../src/clientes';
 import { PainelRota } from '../src/rotas';
 import { Serie } from '../src/recorrencias';
 import { abaDoGesto } from '../src/gestos';
-import { dataISO, somarDias } from '../src/formatos';
+import { dataISO, faixaHoraria, somarDias } from '../src/formatos';
 import { Estado, useDados, useEnvio } from '../src/ui';
 
 jest.mock('../src/api', () => ({
@@ -242,4 +242,10 @@ test('toda mensagem de negócio do servidor chega ao usuário com orientação p
   }
   expect(conferidas).toBeGreaterThan(40);
   expect(semTraducao).toEqual([]);
+});
+
+test('horário mostra só as horas no próprio dia e a data quando cruza a meia-noite', () => {
+  expect(faixaHoraria('2026-12-25T12:00:00Z', '2026-12-25T13:20:00Z', '2026-12-25')).toBe('09:00 – 10:20');
+  expect(faixaHoraria('2026-12-26T02:00:00Z', '2026-12-26T04:00:00Z', '2026-12-25')).toBe('23:00 – 26/12 01:00');
+  expect(faixaHoraria('2026-12-26T02:00:00Z', '2026-12-26T04:00:00Z', '2026-12-26')).toBe('25/12 23:00 – 01:00');
 });

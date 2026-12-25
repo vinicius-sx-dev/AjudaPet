@@ -9,7 +9,7 @@
 5. **Google Maps externo** abre trechos consecutivos da mesma ordem, com até três intermediários por link para compatibilidade com navegador móvel. Use os controles de trecho para continuar ou navegue só até a próxima parada. Abrir ou voltar do Google Maps deixa os atendimentos como estavam.
 6. **Usar lista** permite seguir a ordem e confirmar os atendimentos sem orientação. Se geocodificação ou Routes estiverem indisponíveis, o **Operacional** continua acessível para confirmações manuais.
 7. Pular e reincluir exige confirmação do servidor. Quando a base ou o endereço de uma pendência muda, o plano sinaliza a mudança e interrompe a orientação. Confira o endereço e planeje outra rota ou resolva a pendência pela lista. A reinclusão volta à posição aprovada, inclusive quando exige retorno. **Reotimizar paradas restantes** é uma ação explícita que usa a posição atual e exclui as paradas resolvidas da nova otimização.
-8. Chegada e atendimento têm registros separados. Na chegada, confirme os pets atendidos ou use **Continuar com pendências nesta parada**. Uma confirmação parcial mantém a parada pendente. Na base, a orientação se encerra e o fechamento operacional segue manual.
+8. Chegada e atendimento têm registros separados. No Google Maps externo e na lista, use **Cheguei em…** para registrar a chegada. Na chegada, confirme os pets atendidos ou use **Continuar com pendências nesta parada**. Uma confirmação parcial mantém a parada pendente. Na base, a orientação se encerra e o fechamento operacional segue manual.
 
 ## Configuração e custos
 

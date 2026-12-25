@@ -2,7 +2,7 @@ import { useState, type Dispatch, type SetStateAction } from 'react';
 import { Text, View } from 'react-native';
 import { Botao, Campo, Erro, Estado, Texto, estilo, useAtraso, useDados, useEnvio } from './ui';
 import { ErroVisivel } from './erros';
-import { instante, local, dinheiro, dataHora, entradaLocal, centavos, decimal, reais } from './formatos';
+import { instante, local, dinheiro, entradaLocal, faixaHoraria, centavos, decimal, reais } from './formatos';
 
 import type {
   AnimalResumo, Bloco, Cliente, ClienteLista, ClientePerfil, Especie, Modalidade, Paginas, PropsCadastro, PropsTela, Servico, Teclado
@@ -173,7 +173,7 @@ export function FormAtendimento({ app, dia, item, bloco, clienteInicial, inicioL
     <Estado recurso={blocos}>
       <View style={estilo.linha}>
         <Botao titulo="Novo intervalo" tipo={blocoId ? 'leve' : 'primario'} selecionado={!blocoId} onPress={() => definirBloco(null)} disabled={envio.ocupado} />
-        {blocos.dados?.map(registro => <Botao key={registro.id} titulo={dataHora(registro.inicio) + ' – ' + dataHora(registro.fim)}
+        {blocos.dados?.map(registro => <Botao key={registro.id} titulo={faixaHoraria(registro.inicio, registro.fim, dia)}
           tipo={blocoId === registro.id ? 'primario' : 'leve'} selecionado={blocoId === registro.id}
           onPress={() => definirBloco(registro.id)} disabled={envio.ocupado} />)}
       </View>

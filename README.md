@@ -6,7 +6,7 @@ A aba Gestão reúne balanço semanal, fechamentos diários, ranking e horários
 
 ## Requisitos
 
-- Git, Node.js 24 LTS e npm. Versões usadas na verificação: Node 24.22.3 e npm 11.19.1.
+- Git, Node.js 24 LTS (mínimo 22.18, que executa TypeScript diretamente) e npm. Versões usadas na verificação: Node 24.22.3 e npm 11.19.1.
 - MySQL 8.4 e cliente MySQL. Docker Desktop com Compose é uma alternativa à instalação nativa.
 - Android ou iOS com ambiente compatível com Expo SDK 58. O projeto usa Expo 58.1, React 19.3 e React Native 0.88.1.
 
@@ -15,7 +15,6 @@ A aba Gestão reúne balanço semanal, fechamentos diários, ranking e horários
 ```powershell
 git clone https://github.com/vinicius-sx-dev/AjudaPet.git
 cd AjudaPet
-git switch feat/rotas-google-maps
 ```
 
 ## 2. Preparar o MySQL
@@ -63,6 +62,10 @@ npm run seed
 npm run dev
 ```
 
+`npm run dev` executa o TypeScript de `src` sem etapa de build. Em produção, `npm run build` gera `dist` e `npm start` executa o resultado, como faz o `Dockerfile`.
+
+Quando a API ficar atrás de um proxy reverso, como na Northflank, defina `TRUST_PROXY=1`. Sem isso o limite de tentativas de login é compartilhado por todos os visitantes, e um invasor pode bloquear o acesso da loja.
+
 Em outro terminal, verifique a conexão com o banco pela API:
 
 ```powershell
@@ -109,14 +112,16 @@ Para conexões via porta publicada do Docker, crie o usuário de teste como `'aj
 
 ```powershell
 # Em backend
+npm run typecheck
 npm test
 npm run test:coverage
 npm run test:integration
 # Em mobile
+npm run typecheck
 npm test
 npm run test:coverage
 npx expo install --check
 npx expo export --platform all
 ```
 
-Consulte as [regras do MVP](docs/MVP_V3.md), o [contrato REST](docs/API.md) e os [resultados de teste](docs/TESTES.md).
+Consulte as [regras do MVP](docs/MVP_V3.md), o [contrato REST](docs/API.md) e os [resultados de teste](docs/TESTES.md). A [auditoria da V2.2](docs/AUDITORIA_V2_2.md) registra os defeitos encontrados, as correções e as pendências.

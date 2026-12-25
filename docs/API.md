@@ -21,7 +21,7 @@ Respostas 200 e 201 usam `{"dados": ...}`. Exclusões retornam 204. Erros inclue
 
 Validação retorna 422, JSON malformado retorna 400, sessão inválida retorna 401, recurso inexistente retorna 404, conflitos de negócio retornam 409 e limite de tentativas de login retorna 429. Falhas inesperadas retornam 500 com identificador para correlação nos logs.
 
-Envie `Idempotency-Key` (UUID recomendado, 16 a 80 caracteres alfanuméricos, hífen ou sublinhado) nas rotas marcadas como **chave**. Reenvie a mesma chave e o mesmo corpo ao repetir uma operação sem resposta. A mesma chave e outro corpo ou rota causam 409. O mobile retém a chave no SecureStore enquanto não obtém a confirmação. A confirmação de cobrança é idempotente pelo ID do snapshot. A confirmação de recebimento pode ser repetida enquanto o atendimento estiver recebido.
+Envie `Idempotency-Key` (UUID recomendado, 16 a 80 caracteres alfanuméricos, hífen ou sublinhado) nas rotas marcadas como **chave**. Reenvie a mesma chave e o mesmo corpo ao repetir uma operação sem resposta. A mesma chave e outro corpo ou rota causam 409. O mobile retém a chave no SecureStore enquanto não obtém a confirmação. A API marca com `Idempotency-Replayed: true` a resposta que veio de uma operação já registrada. O mobile guarda a chave por até 15 minutos sem confirmação e a descarta em recusas 4xx, para que uma nova operação igual não seja confundida com a repetição da anterior. A confirmação de cobrança é idempotente pelo ID do snapshot. A confirmação de recebimento pode ser repetida enquanto o atendimento estiver recebido.
 
 | Método e rota | Corpo e resultado |
 | --- | --- |
@@ -42,7 +42,7 @@ Envie `Idempotency-Key` (UUID recomendado, 16 a 80 caracteres alfanuméricos, h�
 | PATCH / DELETE `/agenda/blocos/:id` | Altera `inicio` e `fim` ou move com `novoInicio` mantendo duração. DELETE exige bloco vazio. |
 | POST `/atendimentos` **chave** | Cria atendimento, com destino existente ou intervalo novo. |
 | PATCH / DELETE `/atendimentos/:id` | Atualiza campos editáveis ou move para destino existente/novo. DELETE exige atendimento aguardando. |
-| GET `/operacional?data=AAAA-MM-DD` | Animais do dia e, na data atual, recebidos pendentes de dias anteriores. |
+| GET `/operacional?data=AAAA-MM-DD` | Animais do dia e, na data atual, todos os recebidos ainda não entregues, inclusive de dias anteriores ou agendados para depois. |
 | PATCH `/atendimentos/:id/status` | `{"status":"RECEBIDO"}`. |
 | POST `/atendimentos/:id/finalizar` **chave** | `valorFinal`, `pagamentoRecebido?`; retorna atendimento, dívida, pagamento, saldo anterior e novo saldo. |
 | GET `/clientes/:id/financeiro` | Dívidas, abatimentos efetivos, movimentações, ajustes, cobranças e saldo agregado. |
@@ -116,7 +116,7 @@ Todas as rotas exigem JWT. O cálculo envia endereços selecionados e coordenada
 | --- | --- |
 | GET `/rotas/preparacao?tipo=retirada&blocoId=` | Blocos de hoje com retiradas, bloco atual selecionado se elegível e paradas agrupadas por cliente. `blocoId` é opcional na consulta. |
 | GET `/rotas/preparacao?tipo=entrega` | Clientes com pets recebidos e modalidade de devolução PETSHOP, inclusive de outros blocos ou dias. |
-| POST `/rotas/calcular` | `{tipo, blocoId?, origem?, clientes:[{id, endereco?}]}`. Partida e endereço alternativo aceitam texto ou objeto `{lat,lng}`. Na retirada, `blocoId` é obrigatório. São aceitas até 12 casas/250 pets. A resposta traz paradas ordenadas, destino final, distância, duração e uma prévia de mapa quando disponível, ou uma lista `indisponiveis` e possíveis erros na origem/base. Uma falha de imagem mantém a sequência e retorna `mapaErro`. |
+| POST `/rotas/calcular` | `{tipo, blocoId?, origem?, clientes:[{id, endereco?}]}`. Partida e endereço alternativo aceitam texto ou objeto `{lat,lng}`. Na retirada, `blocoId` é obrigatório e o bloco precisa cruzar o dia corrente. São aceitas até 12 casas/250 pets. A resposta traz paradas ordenadas, destino final, distância, duração e uma prévia de mapa quando disponível, ou uma lista `indisponiveis` e possíveis erros na origem/base. Uma falha de imagem mantém a sequência e retorna `mapaErro`. |
 | GET `/rotas/situacao?ids=1,2` | Estado operacional, modalidades e valor previsto dos atendimentos informados. |
 | GET `/gestao/transportes/:data` | Clientes e pets retirados, entregues e pendentes ao corte comercial. Atualiza com os registros do Operacional. |
 

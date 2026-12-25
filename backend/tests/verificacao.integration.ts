@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { criarApp } from '../src/app.ts';
-import { db, snapshot } from '../src/db.ts';
+import { db, Erro, snapshot } from '../src/db.ts';
 import { candidatos } from '../src/rotas.ts';
 import { previaFechamento } from '../src/relatorios.ts';
 import { diaLocal, hoje } from '../src/validacao.ts';
@@ -34,7 +34,7 @@ const dia = dias => diaLocal(hoje()).plus({ days: dias }).toISODate();
 const intervalo = (data, inicio, fim) => ({ inicio: `${data}T${inicio}:00-03:00`, fim: `${data}T${fim}:00-03:00` });
 
 async function tutor(nome, pets) {
-  const cliente = await post('/clientes', { nome, telefone: '+5541900000000', endereco: 'Rua Fixture, 1' });
+  const cliente = await post('/clientes', { nome, telefone: '+5541900000000', endereco: 'Rua Fixture, 12' });
   const animais = [];
   for (const pet of pets) animais.push(await post(`/clientes/${cliente.id}/animais`, { nome: pet, porte: 'Médio' }));
   return { cliente, animais };
@@ -164,6 +164,85 @@ test('AUD-05 retirada só aceita bloco que cruza o dia de hoje', async () => {
   assert.deepEqual(await candidatos(db, 'retirada', visita.blocoHorarioId), []);
   const noDia = new Date(`${dia(4)}T11:30:00Z`);
   assert.equal((await candidatos(db, 'retirada', visita.blocoHorarioId, noDia)).length, 1);
+});
+
+test('ID 03 série que cruza a meia-noite gera uma ocorrência por data e aparece nos dois dias', async () => {
+  const { animais: [pet] } = await tutor('Tutor Noturno', ['Coruja']);
+  const inicio = dia(40);
+  const regra = { animalId: pet.id, diasSemana: [diaLocal(inicio).weekday], horaInicio: '23:30', horaFim: '01:00', inicioLocal: inicio,
+    fimLocal: inicio, servicoIds: servicos, valorPrevisto: '80.00', modalidadeRetirada: 'PETSHOP', modalidadeDevolucao: 'PETSHOP' };
+  const { hash } = await post('/recorrencias/previa', { regra }, 200);
+  const serie = await post('/recorrencias', { regra, hash, confirmar: true });
+  for (const data of [dia(41), dia(41), inicio]) await post('/recorrencias/sincronizar', { data }, 200);
+  const ocorrencias = await db.ocorrenciaRecorrencia.findMany({ where: { recorrenciaId: serie.id } });
+  assert.deepEqual(ocorrencias.map(o => [o.dataOriginal, o.estado]), [[inicio, 'GERADA']]);
+  assert.equal(await db.atendimento.count({ where: { animalId: pet.id } }), 1);
+  for (const [data, vezes] of [[inicio, 1], [dia(41), 1], [dia(42), 0]]) {
+    const visitas = (await get('/agenda?data=' + data)).flatMap(b => b.atendimentos).filter(a => a.animalId === pet.id);
+    assert.equal(visitas.length, vezes, data);
+  }
+});
+
+test('ID 09/10/12 rota A/B/C: um de dois pets, pulo, retomada, revisão vencida e encerramento', async () => {
+  const geo = { lat: -24.5, lng: -51.6, placeId: 'casa', municipio: 'Fixture', uf: 'PR', pais: 'BR', cep: '85200000', numero: '12' };
+  const googleMaps = {
+    configurado: true, base: '', geocodificar: async () => geo, geocodificarCoordenadas: async ponto => ({ ...geo, ...ponto }),
+    rota: async (_, __, paradas) => ({ ordem: paradas.map((_, i) => i), metros: 900, segundos: 600, linha: '??' }),
+    mapa: async () => { throw new Erro(503, 'MAPAS_INDISPONIVEL', 'Mapa fora do ar'); }
+  };
+  const app = criarApp({ segredo: process.env.JWT_SECRET, log, googleMaps }).listen(0, '127.0.0.1');
+  await once(app, 'listening');
+  const urlOriginal = url;
+  url = 'http://127.0.0.1:' + app.address().port;
+  const patch = async (rota, dados, status = 200) => (await chamar(rota, { metodo: 'PATCH', dados, status })).valor;
+  try {
+    const atual = (await get('/configuracoes/petshop')).atual;
+    await patch('/configuracoes/petshop', { placeId: 'casa', revisao: atual?.revisao ?? 0, endereco: {
+      nome: 'Petshop', logradouro: 'Rua Fixture', numero: '12', municipio: 'Fixture', uf: 'PR', cep: '85200-000' } });
+    const casas = [await tutor('Casa A', ['A1', 'A2']), await tutor('Casa B', ['B1']), await tutor('Casa C', ['C1'])];
+    const visitas = [];
+    for (const animal of casas.flatMap(c => c.animais)) {
+      visitas.push(await agendar(animal.id, visitas.length ? { blocoHorarioId: visitas[0].blocoHorarioId }
+        : { intervalo: intervalo(hoje(), '00:00', '00:01') }));
+    }
+    const [a, b, c] = casas.map(item => item.cliente.id);
+    const estado = async i => (await db.atendimento.findUnique({ where: { id: visitas[i].id } })).statusOperacional;
+    const previa = await post('/rotas/calcular', { tipo: 'retirada', blocoId: visitas[0].blocoHorarioId,
+      clientes: [a, b, c].map(id => ({ id })) }, 200);
+    assert.deepEqual(previa.paradas.map(p => p.id), [a, b, c]);
+    assert.equal(previa.mapaErro, 'Mapa fora do ar');
+    let rota = await post('/rotas', { planoToken: previa.planoToken });
+    await post('/rotas', { planoToken: previa.planoToken }, 409);
+    const progresso = (paradaId, acao, status) => patch(`/rotas/${rota.id}/progresso`, { revisao: rota.revisao, paradaId, acao }, status);
+
+    rota = await patch(`/rotas/${rota.id}/paradas/${b}`, { revisao: rota.revisao, pulada: true });
+    const reaberta = await get('/rotas/ativa');
+    assert.equal(reaberta.revisao, rota.revisao);
+    assert.deepEqual(reaberta.plano.paradas.map(p => Boolean(p.pulada)), [false, true, false]);
+    await patch(`/rotas/${rota.id}/paradas/${c}`, { revisao: rota.revisao - 1, pulada: true }, 409);
+    assert.equal((await get('/rotas/ativa')).revisao, rota.revisao);
+
+    rota = await progresso(a, 'chegar');
+    assert.deepEqual([await estado(0), await estado(1)], ['AGUARDANDO', 'AGUARDANDO']);
+    await patch(`/atendimentos/${visitas[0].id}/status`, { status: 'RECEBIDO' });
+    await progresso(c, 'chegar', 409);
+    rota = await progresso(a, 'continuar');
+    rota = await progresso(c, 'chegar');
+    await patch(`/atendimentos/${visitas[3].id}/status`, { status: 'RECEBIDO' });
+    rota = await progresso(null, 'chegar');
+    assert.equal(rota.plano.progresso.base, true);
+    await post(`/rotas/${rota.id}/finalizar`, undefined, 200);
+    assert.equal(await get('/rotas/ativa') ?? null, null);
+    assert.deepEqual([await estado(0), await estado(1), await estado(2), await estado(3)],
+      ['RECEBIDO', 'AGUARDANDO', 'AGUARDANDO', 'RECEBIDO']);
+    const dia = await get(`/gestao/transportes/${hoje()}`);
+    const pets = lista => lista.flatMap(item => item.pets.map(pet => pet.id));
+    assert.ok([0, 3].every(i => pets(dia.retirados).includes(visitas[i].id)));
+    assert.ok([1, 2].every(i => pets(dia.retiradasPendentes).includes(visitas[i].id)));
+  } finally {
+    url = urlOriginal;
+    await new Promise(resolve => app.close(resolve));
+  }
 });
 
 test('AUD-06 limite de login separa clientes atrás de um proxy confiável', async () => {

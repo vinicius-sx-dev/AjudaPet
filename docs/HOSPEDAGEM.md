@@ -103,6 +103,8 @@ Não use `iptables -F` para abrir portas: isso derruba a rede dos contêineres.
 
 Serviços como a Northflank podem usar o `Dockerfile` da raiz, com um MySQL 8.4 à parte. Porta 4000, verificação em `/health`, uma única réplica e estas variáveis: `DATABASE_URL`, `JWT_SECRET` (32 bytes ou mais), `TRUST_PROXY=1` e `INADIMPLENCIA_WORKER=1`. As migrations rodam ao iniciar. Para criar o acesso, defina `ADMIN_LOGIN` e `ADMIN_PASSWORD`, rode `node dist/prisma/seed.js` uma vez no contêiner e remova as duas variáveis. As cópias do banco ficam por conta do serviço.
 
+Na Northflank, confira em Build options se o serviço usa o arquivo `/Dockerfile` do repositório. Um Dockerfile copiado para o painel não acompanha as mudanças do código.
+
 ## O que foi verificado
 
 A cada envio, o GitHub Actions executa `implantacao/testar.sh` em máquinas x86 e ARM: instala, acessa por HTTPS, copia, restaura, troca a senha e reinicia. Não são cobertos pelo teste: a emissão do certificado público, o painel da Oracle, o envio ao bucket e o APK.

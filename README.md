@@ -62,7 +62,7 @@ npm run seed
 npm run dev
 ```
 
-`npm run dev` executa o TypeScript de `src` sem etapa de build. Em produção, `npm run build` gera `dist` e `npm start` executa o resultado, como faz o `Dockerfile`.
+`npm run dev` executa o TypeScript de `src` sem etapa de build. `npm start` faz o mesmo. O `Dockerfile` compila com `npm run build` e executa `dist`.
 
 Quando a API ficar atrás de um proxy reverso, como na Northflank, defina `TRUST_PROXY=1`. Sem isso o limite de tentativas de login é compartilhado por todos os visitantes, e um invasor pode bloquear o acesso da loja.
 

@@ -33,6 +33,18 @@ conferir "senha antiga recusada" "$(curl -ks -o /dev/null -w '%{http_code}' http
 token="$(entrar outra-senha-ficticia)"
 conferir "senha nova aceita" "$(servicos)" 3
 
+# Hospedagens com um Dockerfile próprio, sem etapa de compilação, chamam só `npm start`.
+docker compose stop api
+docker compose run -d --rm --name sem-dist --user root api sh -c 'rm -rf dist && exec npm start' >/dev/null
+sem_dist=falhou
+for _ in $(seq 30); do
+  sleep 1
+  if docker exec sem-dist node -e "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"; then sem_dist=ok; break; fi
+done
+[ "$sem_dist" = ok ] || docker logs --tail 40 sem-dist || true
+docker rm -f sem-dist >/dev/null 2>&1 || true
+conferir "npm start sem código compilado" "$sem_dist" ok
+
 docker compose down
 docker compose up -d --wait --wait-timeout 300
 conferir "dados sobrevivem ao reinício" "$(servicos)" 3

@@ -112,14 +112,17 @@ export function Medida({ rotulo, valor, forte }: { rotulo: string; valor: string
   </View>;
 }
 
-interface PropsCampo extends TextInputProps { rotulo: string; erro?: string; inputRef?: Ref<ComponentRef<typeof TextInput>> }
+interface PropsCampo extends TextInputProps { rotulo: string; erro?: string; inputRef?: Ref<ComponentRef<typeof TextInput>>;
+  mascara?: (valor: string, anterior: string) => string;
+}
 
-export function Campo({ rotulo, erro, inputRef, onFocus, onBlur, ...props }: PropsCampo) {
+export function Campo({ rotulo, erro, inputRef, mascara, onChangeText, onFocus, onBlur, ...props }: PropsCampo) {
   const [foco, definirFoco] = useState(false);
   return <View style={{ gap: 6, flexGrow: 1 }}>
     <Text style={[estilo.texto, { fontSize: 15 }]}>{rotulo}</Text>
     <TextInput ref={inputRef} accessibilityLabel={rotulo} placeholderTextColor={cores.suave} style={[estilo.campo, foco && { borderColor: cores.tinta, borderWidth: 2 }, !!erro && { borderColor: cores.vermelho }]}
-      onFocus={evento => { definirFoco(true); onFocus?.(evento); }} onBlur={evento => { definirFoco(false); onBlur?.(evento); }} {...props} />
+      onFocus={evento => { definirFoco(true); onFocus?.(evento); }} onBlur={evento => { definirFoco(false); onBlur?.(evento); }} {...props}
+      onChangeText={valor => onChangeText?.(mascara ? mascara(valor, props.value ?? '') : valor)} />
     <Erro mensagem={erro} />
   </View>;
 }

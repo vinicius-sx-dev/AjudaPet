@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { Text, View } from 'react-native';
 import { Transporte } from './formularios';
 import { Paginacao } from './gestao';
@@ -7,7 +7,7 @@ import type {
   AnimalResumo, Bloco, Cliente, ClienteLista, EstadoSerie, Modalidade, Ocorrencia, Pagina, Paginas, PreviaSerie, PropsTela, Serie as SerieFixa,
   SerieDetalhe, Servico
 } from './tipos';
-import { local, dataBR, dataHora, dataISO, dinheiro, entradaLocal, instante, reais, somarDias } from './formatos';
+import { local, dataBR, dataHora, dataISO, dinheiro, entradaLocal, instante, mascaraData, mascaraDataHora, mascaraDinheiro, mascaraHora, reais, valorEditavel, somarDias } from './formatos';
 import { ErroVisivel } from './erros';
 
 const dias = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
@@ -46,7 +46,7 @@ export function FormRecorrencia({ app, serie }: PropsTela & Paginas['formRecorre
   const [fimLocal, mudarFim] = useState(serie?.fimLocal ? dataBR(serie.fimLocal) : '');
   const [horaInicio, mudarHoraInicio] = useState(serie?.horaInicio ?? '08:00');
   const [horaFim, mudarHoraFim] = useState(serie?.horaFim ?? '09:00');
-  const [valor, mudarValor] = useState(serie?.valorPrevisto ?? '');
+  const [valor, mudarValor] = useState(valorEditavel(serie?.valorPrevisto ?? ''));
   const [retirada, mudarRetirada] = useState<Modalidade>(serie?.modalidadeRetirada ?? 'PETSHOP');
   const [devolucao, mudarDevolucao] = useState<Modalidade>(serie?.modalidadeDevolucao ?? 'PETSHOP');
   const [observacoes, mudarObs] = useState(serie?.observacoes ?? '');
@@ -58,7 +58,7 @@ export function FormRecorrencia({ app, serie }: PropsTela & Paginas['formRecorre
   const catalogo = useDados<Servico[]>(app.requisitar, previa ? null : '/servicos', app.versao);
   const envio = useEnvio(app.requisitar);
   const alternar = (lista: number[], valor: number) => lista.includes(valor) ? lista.filter(item => item !== valor) : [...lista, valor];
-  const campo = (rotulo: string, value: string, onChangeText: (valor: string) => void, props?: { keyboardType: 'decimal-pad' }) => <Campo {...{ rotulo, value, onChangeText, ...props }} editable={!envio.ocupado} />;
+  const campo = (rotulo: string, value: string, onChangeText: (valor: string) => void, props?: Pick<ComponentProps<typeof Campo>, 'keyboardType' | 'mascara'>) => <Campo {...{ rotulo, value, onChangeText, ...props }} editable={!envio.ocupado} />;
 
   if (previa) return <>
     <Text style={estilo.subtitulo}>Prévia dos próximos horários</Text>
@@ -104,10 +104,10 @@ export function FormRecorrencia({ app, serie }: PropsTela & Paginas['formRecorre
       <Botao titulo="Todos os dias" tipo="leve" selecionado={selecao.length === 7}
         onPress={() => mudarSelecao(selecao.length === 7 ? [] : [1, 2, 3, 4, 5, 6, 7])} />
     </View>
-    {campo('Data inicial (DD/MM/AAAA)', inicioLocal, mudarInicio)}
-    {campo('Data final opcional (DD/MM/AAAA)', fimLocal, mudarFim)}
-    {campo('Hora inicial (HH:MM)', horaInicio, mudarHoraInicio)}
-    {campo('Hora final (HH:MM)', horaFim, mudarHoraFim)}
+    {campo('Data inicial (DD/MM/AAAA)', inicioLocal, mudarInicio, { keyboardType: 'number-pad', mascara: mascaraData })}
+    {campo('Data final opcional (DD/MM/AAAA)', fimLocal, mudarFim, { keyboardType: 'number-pad', mascara: mascaraData })}
+    {campo('Hora inicial (HH:MM)', horaInicio, mudarHoraInicio, { keyboardType: 'number-pad', mascara: mascaraHora })}
+    {campo('Hora final (HH:MM)', horaFim, mudarHoraFim, { keyboardType: 'number-pad', mascara: mascaraHora })}
     {/^[0-2]\d:[0-5]\d$/.test(horaFim) && horaFim < horaInicio && <Texto suave>O horário termina no dia seguinte.</Texto>}
     <Text style={estilo.subtitulo}>Serviços</Text>
     <Estado recurso={catalogo}>
@@ -115,7 +115,7 @@ export function FormRecorrencia({ app, serie }: PropsTela & Paginas['formRecorre
         titulo={s.ativo ? s.nome : s.nome + ' (desativado)'} selecionado={servicoIds.includes(s.id)}
         tipo="leve" onPress={() => mudarServicos(alternar(servicoIds, s.id))} />)}</View>
     </Estado>
-    {campo('Valor previsto (R$)', valor, mudarValor, { keyboardType: 'decimal-pad' })}
+    {campo('Valor previsto (R$)', valor, mudarValor, { keyboardType: 'decimal-pad', mascara: mascaraDinheiro })}
     {campo('Observações', observacoes, mudarObs)}
     <Transporte rotulo="Quem leva o animal ao petshop?" valor={retirada} definir={mudarRetirada} ocupado={envio.ocupado} />
     <Transporte rotulo="Quem devolve ou retira o animal?" valor={devolucao} definir={mudarDevolucao} ocupado={envio.ocupado} />
@@ -153,8 +153,8 @@ function Resolver({ app, serie, item, aoResolver }: PropsTela & { serie: SerieFi
         onPress={() => confirmar({ atendimentoId: a.id })} />)}
     </Estado>}
     {acao === 'remarcar' && <>
-      <Campo rotulo="Novo início (DD/MM/AAAA HH:MM)" value={inicio} onChangeText={mudarInicio} />
-      <Campo rotulo="Novo fim (DD/MM/AAAA HH:MM)" value={fim} onChangeText={mudarFim} />
+      <Campo rotulo="Novo início (DD/MM/AAAA HH:MM)" value={inicio} onChangeText={mudarInicio} keyboardType="number-pad" mascara={mascaraDataHora} />
+      <Campo rotulo="Novo fim (DD/MM/AAAA HH:MM)" value={fim} onChangeText={mudarFim} keyboardType="number-pad" mascara={mascaraDataHora} />
       <Botao titulo="Confirmar novo horário" disabled={envio.ocupado}
         onPress={() => confirmar(() => ({ intervalo: { inicio: instante(inicio, 'inicio'), fim: instante(fim, 'fim') } }))} />
     </>}

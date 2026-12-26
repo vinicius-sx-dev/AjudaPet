@@ -15,6 +15,7 @@ const mockSetChegada = callback => { mockChegada = callback; };
 const mockSetPosicao = callback => { mockPosicao = callback; };
 
 jest.mock('../src/feedback', () => ({ useFeedback: () => ({ silenciar: mockSilenciar, emitir() {} }) }));
+jest.mock('expo-keep-awake', () => ({ activateKeepAwakeAsync: jest.fn(async () => {}), deactivateKeepAwake: jest.fn(async () => {}) }));
 jest.mock('expo-location', () => ({
   requestForegroundPermissionsAsync: async () => ({ granted: true }),
   hasServicesEnabledAsync: async () => true
@@ -47,7 +48,7 @@ test('R01/R04 GPS serializa remoção e reinclusão, usa token instalado e exibe
   mockController.setDestinationsWithToken.mockResolvedValueOnce('ok').mockResolvedValueOnce('erro');
   const props = { rotaId: 7, expandida: true, obterTrajeto, registrarChegada: jest.fn() };
   const tela = render(<Navegacao {...props} destinos={inicial} />);
-  fireEvent.press(tela.getByText('Iniciar orientação'));
+  fireEvent.press(tela.getByText('Iniciar navegação'));
   await tela.findByText('GPS · Casa 1');
   expect(mockController.setDestinationsWithToken).toHaveBeenCalledWith(expect.objectContaining({ routeToken: 'token-inicial' }));
   tela.rerender(<Navegacao {...props} destinos={inicial.map(item => ({ ...item }))} expandida={false} />);
@@ -72,7 +73,7 @@ test('R02/R03 chegada duplicada não reinicia GPS e confirmação avança nativa
   const props = { rotaId: 8, expandida: true, obterTrajeto: jest.fn().mockResolvedValue({}),
     registrarChegada: jest.fn().mockResolvedValue(undefined) };
   const tela = render(<Navegacao {...props} destinos={inicial} />);
-  fireEvent.press(tela.getByText('Iniciar orientação'));
+  fireEvent.press(tela.getByText('Iniciar navegação'));
   await tela.findByText('GPS · Casa 1');
   act(() => {
     mockChegada({ waypoint: a.ponto });
@@ -92,7 +93,7 @@ test('R02 desmontar durante cálculo pendente não volta a orientar', async () =
   let entregar;
   const obterTrajeto = jest.fn().mockImplementation(() => new Promise(resolve => { entregar = resolve; }));
   const tela = render(<Navegacao rotaId={9} expandida destinos={inicial} obterTrajeto={obterTrajeto} />);
-  fireEvent.press(tela.getByText('Iniciar orientação'));
+  fireEvent.press(tela.getByText('Iniciar navegação'));
   await waitFor(() => expect(obterTrajeto).toHaveBeenCalledTimes(1));
   tela.unmount();
   entregar({ routeToken: 'tardio' });
@@ -105,7 +106,7 @@ test('R02 revisão que retorna à fila anterior corrige chamada nativa obsoleta 
   mockController.setDestinations.mockResolvedValueOnce('ok').mockImplementationOnce(() => new Promise(resolve => { resolver = resolve; }));
   const props = { rotaId: 10, expandida: true, obterTrajeto: jest.fn().mockResolvedValue({}) };
   const tela = render(<Navegacao {...props} destinos={inicial} />);
-  fireEvent.press(tela.getByText('Iniciar orientação'));
+  fireEvent.press(tela.getByText('Iniciar navegação'));
   await tela.findByText('GPS · Casa 1');
   tela.rerender(<Navegacao {...props} destinos={[a, c, base]} />);
   await waitFor(() => expect(mockController.setDestinations).toHaveBeenCalledTimes(2));
@@ -113,4 +114,23 @@ test('R02 revisão que retorna à fila anterior corrige chamada nativa obsoleta 
   resolver('ok');
   await waitFor(() => expect(mockController.setDestinations).toHaveBeenCalledTimes(3));
   expect(mockController.setDestinations.mock.lastCall[0].map(item => item.placeId)).toEqual(['casa-1', 'casa-2', 'casa-3', 'base']);
+});
+
+test('navegando, o mapa ocupa a tela; na chegada volta a lista e a tela pode apagar', async () => {
+  const { activateKeepAwakeAsync, deactivateKeepAwake } = require('expo-keep-awake');
+  const aoNavegar = jest.fn();
+  const verParadas = jest.fn();
+  const props = { rotaId: 11, expandida: true, aoNavegar, verParadas, obterTrajeto: jest.fn().mockResolvedValue({}), registrarChegada: jest.fn() };
+  const tela = render(<Navegacao {...props} destinos={inicial} />);
+  expect(tela.queryByText('Ver paradas')).toBeNull();
+  fireEvent.press(tela.getByText('Iniciar navegação'));
+  await tela.findByText('GPS · Casa 1');
+  expect(aoNavegar).toHaveBeenLastCalledWith(true);
+  expect(activateKeepAwakeAsync).toHaveBeenCalledTimes(1);
+  tela.rerender(<Navegacao {...props} destinos={inicial} cheia />);
+  fireEvent.press(tela.getByText('Ver paradas'));
+  expect(verParadas).toHaveBeenCalled();
+  tela.rerender(<Navegacao {...props} destinos={inicial} aguardando />);
+  await waitFor(() => expect(aoNavegar).toHaveBeenLastCalledWith(false));
+  expect(deactivateKeepAwake).toHaveBeenCalledTimes(1);
 });

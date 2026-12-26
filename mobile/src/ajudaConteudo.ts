@@ -67,7 +67,8 @@ export const topicos: Topico[] = [
     passos: [
       { texto: 'Toque em Buscar para retiradas ou em Devolver para entregas.' },
       { texto: 'Confira as casas incluídas e o ponto de partida. Toque em Iniciar rota e confirme a ordem.' },
-      { texto: 'Abra o trajeto no Google Maps. Ao chegar, volte ao AjudaPet e toque em Cheguei.' },
+      { texto: 'Toque em Iniciar navegação e siga o mapa. Ao chegar, a casa aparece com os pets para confirmar.' },
+      { texto: 'Se a rota abrir no Google Maps, volte ao AjudaPet na chegada e toque em Cheguei.' },
       { texto: 'Confirme cada pet, um por um. Só passa para a loja quem você confirmar.' },
       { texto: 'Se um pet não veio, toque em Continuar com pendências. Ele segue aguardando no Operacional.' }
     ],

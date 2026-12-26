@@ -92,7 +92,7 @@ function erroHttp(status: number, rota: string, token?: string | null, resposta?
     MAPAS_TRECHOS_INVALIDOS: 'O Google Maps devolveu um trajeto incompleto. Revise as paradas e calcule de novo.',
     ENDERECO_BASE_ALTERADO: 'O ponto do petshop mudou no mapa. Valide e confirme o endereço nas Configurações.',
     ENDERECO_NAO_CONFIRMADO: 'Não localizamos o petshop com precisão. Confira número, CEP e município.',
-    NAVEGACAO_DESATIVADA: 'O GPS integrado está desativado. Use o Google Maps externo ou a lista de paradas.',
+    NAVEGACAO_DESATIVADA: 'A navegação no aplicativo está desligada no servidor. Use o Google Maps externo ou a lista de paradas.',
     PUSH_DESATIVADO: 'O servidor ainda não envia avisos para o aparelho.',
     BANCO_OCUPADO: 'O sistema está ocupado. Tente novamente em instantes.',
     MAPAS_SEM_CONFIGURACAO: 'O Google Maps ainda não foi configurado neste servidor.',

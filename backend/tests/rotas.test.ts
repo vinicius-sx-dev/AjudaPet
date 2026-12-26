@@ -83,3 +83,18 @@ test('recusa IDs duplicados, retirada sem bloco e local fora da faixa do mapa', 
   const quadro = enquadrar(linha, [{ lat: 38.5, lng: -120.2 }, { lat: 43.252, lng: -126.453 }]);
   assert.ok(quadro.pinos.every(({ x, y }) => x > 0 && x < 1 && y > 0 && y < 1));
 });
+
+test('recusa do Google registra o motivo no servidor sem expor a chave', async t => {
+  const linhas = [];
+  t.mock.method(console, 'error', (...args) => linhas.push(args.join(' ')));
+  const respostas = [
+    Response.json({ status: 'REQUEST_DENIED', error_message: 'This API is not activated for chave-secreta' }),
+    Response.json({ error: { message: 'API key not valid', details: [{ reason: 'API_KEY_INVALID' }] } }, { status: 400 })
+  ];
+  const maps = criarGoogleMaps({ env: { GOOGLE_MAPS_API_KEY: 'chave-secreta' }, reservar: async () => {}, requisitar: async () => respostas.shift() });
+  await assert.rejects(maps.geocodificar('Rua Fictícia, 1'), { codigo: 'MAPAS_NEGADO' });
+  await assert.rejects(maps.rota({ placeId: 'a' }, { placeId: 'b' }, []), { codigo: 'MAPAS_NEGADO' });
+  assert.match(linhas[0], /geocoding.*not activated/);
+  assert.match(linhas[1], /routes.*API_KEY_INVALID/);
+  assert.ok(!linhas.join().includes('chave-secreta'));
+});

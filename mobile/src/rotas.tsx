@@ -155,9 +155,8 @@ export function PlanejarRota({ app, tipo }: PropsTela & Paginas['planejarRota'])
   </>;
   return <Estado recurso={recurso}>
     {preparar && <>
-      {!podeIntegrar && <Texto suave>Google Maps externo · as confirmações continuam no AjudaPet.</Texto>}
       {preparar.baseConfirmada === false && <Erro mensagem="Confirme o endereço do petshop nas configurações antes de calcular a rota." />}
-      {!preparar.configurado && <Erro mensagem="O Google Maps ainda não foi configurado. Você pode confirmar retiradas e entregas no Operacional." />}
+      <PendenciasMapa preparar={preparar} />
       {tipo === 'retirada' && <>
         <Text style={estilo.subtitulo}>Bloco de retirada</Text>
         {!preparar.blocos.length && <Texto suave>Não há blocos com pets aguardando retirada pelo petshop hoje.</Texto>}
@@ -214,6 +213,18 @@ export function PlanejarRota({ app, tipo }: PropsTela & Paginas['planejarRota'])
   </Estado>;
 }
 
+// Diz exatamente qual parte da configuração falta, para não confundir com defeito.
+export function PendenciasMapa({ preparar, noAplicativo = navegacaoIntegrada }: { preparar: Preparacao; noAplicativo?: boolean }) {
+  if (!preparar.configurado) return <View style={estilo.painel}>
+    <Text style={estilo.subtitulo}>O cálculo de rotas está desligado</Text>
+    <Texto>Falta a chave do Google Maps no servidor: GOOGLE_MAPS_API_KEY.</Texto>
+    <Texto suave>Enquanto isso, confirme retiradas e entregas no Operacional.</Texto>
+  </View>;
+  const faltas = [!preparar.navegacao && 'ligar MAPS_NATIVE_NAVIGATION_ENABLED no servidor',
+    !noAplicativo && 'instalar uma versão do aplicativo gerada com GOOGLE_NAV_ANDROID_KEY'].filter(Boolean);
+  return faltas.length ? <Texto suave>{'A rota abre no Google Maps. Para navegar aqui dentro, falta ' + faltas.join(' e ') + '.'}</Texto> : null;
+}
+
 function Mapa({ rota, mini }: { rota: Pick<RotaEmUso, 'mapa' | 'mapaErro' | 'paradas'>; mini?: boolean }) {
   const [erroImagem, definirErro] = useState(false);
   if (!rota.mapa || erroImagem) {
@@ -242,6 +253,8 @@ interface PropsPainel {
 export function PainelRota({ app, rota, maximizado, maximizar, finalizar }: PropsPainel) {
   const integrada = Boolean(rota.persistida);
   const [modo, definirModo] = useState<ModoNavegacao | null>(null);
+  const [navegando, definirNavegando] = useState(false);
+  const [verLista, definirVerLista] = useState(false);
   const trajetoRecente = useRef<(TrajetoServidor & { registro: RegistroRota; partida: Coordenadas }) | null>(null);
   const [segmento, definirSegmento] = useState(0);
   const enderecosInvalidos = rota.enderecosInvalidos ?? [];
@@ -370,9 +383,15 @@ export function PainelRota({ app, rota, maximizado, maximizar, finalizar }: Prop
       ]);
   }
 
+  const cheia = Boolean(Navegacao) && navegando && maximizado && !verLista && !aguardando;
+  // Na chegada, a casa em que o motorista está vem primeiro. O número continua sendo o da ordem aprovada.
+  const paradas = rota.paradas.map((item, i) => ({ item, i }))
+    .sort((a, b) => Number(aguardando && b.item.id === proxima?.id) - Number(aguardando && a.item.id === proxima?.id));
+
   const detalhes = <ScrollView style={{ flex: 1 }} contentContainerStyle={estilo.pagina}>
           <View style={[estilo.linha, { justifyContent: 'space-between' }]}>
             <Text style={estilo.titulo}>Rota de {nomes[rota.tipo]}</Text>
+            {navegando && <Botao titulo="Voltar ao mapa" onPress={() => definirVerLista(false)} />}
             <Botao titulo="Minimizar mapa" tipo="leve" onPress={() => maximizar(false)} />
           </View>
           {(!Navegacao || rota.mapa) && <Mapa rota={rota} />}
@@ -382,7 +401,7 @@ export function PainelRota({ app, rota, maximizado, maximizar, finalizar }: Prop
           <Estado recurso={recurso}>
             {recurso.dados && <>
               <View style={estilo.linha}>
-                {nativa && !usarGps && <Botao titulo="GPS integrado" tipo="leve" onPress={() => definirModo('integrada')} />}
+                {nativa && !usarGps && <Botao titulo="Navegar no aplicativo" tipo="leve" onPress={() => definirModo('integrada')} />}
                 {externa && modo !== 'externa' && <Botao titulo="Google Maps externo" tipo="leve" onPress={() => definirModo('externa')} />}
                 {modo !== 'lista' && <Botao titulo="Usar lista" tipo="leve" onPress={() => definirModo('lista')} />}
               </View>
@@ -408,21 +427,21 @@ export function PainelRota({ app, rota, maximizado, maximizar, finalizar }: Prop
                 titulo={'Cheguei em ' + (proxima?.nome ?? rota.retorno)} disabled={envio.ocupado}
                 onPress={() => envio.executar(() => trocarProgresso(proxima?.id ?? null, 'chegar'))} />}
               {rota.progresso?.base && !proxima && <Texto>Chegada à base registrada. Finalize a rota quando concluir.</Texto>}
-              {aguardando && proxima && <Botao titulo="Continuar com pendências nesta parada" disabled={envio.ocupado}
+              {aguardando && proxima && <Botao titulo="Continuar com pendências nesta parada" tipo="leve" disabled={envio.ocupado}
                 onPress={() => envio.executar(() => trocarProgresso(proxima.id, 'continuar'))} />}
-              {rota.paradas.map((item, i) => <View style={estilo.painel} key={item.id}>
+              {paradas.map(({ item, i }) => <View style={estilo.painel} key={item.id}>
                 <Text style={estilo.subtitulo}>{i + 1}. {iconeParada(item.itens).icone} {item.nome}</Text>
                 <Texto suave>{item.ponto.endereco ?? (item.ponto.placeId ? item.endereco : item.ponto.lat + ', ' + item.ponto.lng)}</Texto>
                 {enderecosInvalidos.includes(item.id) && <Erro mensagem="Endereço atualizado desde a confirmação da rota." />}
                 {pulada(item) && <Texto suave>Parada pulada nesta rota</Texto>}
-                {continuadas.includes(item.id) && <Texto suave>Orientação avançada · pendências no Operacional</Texto>}
+                {continuadas.includes(item.id) && <Texto suave>Você seguiu adiante. Pendências no Operacional</Texto>}
                 {item.itens.map(pet => {
                   const status = situacao.get(pet.id);
                   const concluido = retirada ? ['RECEBIDO', 'ENTREGUE'].includes(status?.statusOperacional ?? '')
                     : status?.statusOperacional === 'ENTREGUE';
                   return <View style={estilo.linha} key={pet.id}>
                     <Texto>{pet.nome}{concluido ? retirada ? ' · Retirado' : ' · Entregue' : !pendente(pet.id) ? ' · Fora desta rota' : ''}</Texto>
-                    {!pulada(item) && status && pendente(pet.id) && <Botao tipo="leve" disabled={envio.ocupado}
+                    {!pulada(item) && status && pendente(pet.id) && <Botao tipo={aguardando && item.id === proxima?.id ? 'primario' : 'leve'} disabled={envio.ocupado}
                       titulo={(retirada ? 'Confirmar retirada de ' : 'Confirmar devolução de ') + pet.nome} onPress={() => {
                         if (retirada) return envio.executar(async enviar => {
                           await enviar('/atendimentos/' + pet.id + '/status', 'PATCH', { status: 'RECEBIDO' });
@@ -474,9 +493,10 @@ export function PainelRota({ app, rota, maximizado, maximizar, finalizar }: Prop
     {Navegacao && <Navegacao destinos={recurso.dados ? fila : null}
       aguardando={aguardando} chegouBase={Boolean(rota.progresso?.base && !proxima)} obterTrajeto={obterTrajeto}
       registrarChegada={id => trocarProgresso(id, 'chegar')} rotaId={rota.persistida} retomada={rota.retomada}
-      posicoes={rota.posicoes} expandida={maximizado} />}
-    {maximizado ? detalhes : mini}
-    {!maximizado && <View style={estilo.linha}>
+      posicoes={rota.posicoes} expandida={maximizado} cheia={cheia} aoNavegar={definirNavegando}
+      verParadas={() => definirVerLista(true)} minimizar={() => maximizar(false)} />}
+    {maximizado ? !cheia && detalhes : mini}
+    {!maximizado && <View style={[estilo.linha, { paddingHorizontal: 10, paddingBottom: 6 }]}>
       <Botao titulo="Cancelar rota" tipo="leve" disabled={envio.ocupado} onPress={cancelar} />
       <Erro mensagem={envio.erro} />
     </View>}

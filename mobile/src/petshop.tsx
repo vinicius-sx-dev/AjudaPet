@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 import { Botao, Campo, Erro, Estado, Texto, estilo, useDados, useEnvio } from './ui';
+import { mascaraCep, mascaraRaio, mascaraUf } from './formatos';
 import type { ConfiguracaoBase, Endereco, PropsTela } from './tipos';
 
 type Formulario = Record<string, string | number | undefined> & { municipiosVizinhos: string };
@@ -9,6 +10,8 @@ const campos: [string, string][] = [
   ['complemento', 'Complemento'], ['bairro', 'Bairro'], ['municipio', 'Município'],
   ['uf', 'UF'], ['cep', 'CEP'], ['raioKm', 'Raio em km'], ['municipiosVizinhos', 'Municípios vizinhos na mesma UF (separados por vírgula)']
 ];
+
+const mascaras: Record<string, (valor: string) => string> = { cep: mascaraCep, uf: mascaraUf, raioKm: mascaraRaio };
 
 function Editor({ app, atual, sugestao }: PropsTela & ConfiguracaoBase) {
   const [dados, definirDados] = useState<Formulario>({ raioKm: 30, ...atual?.endereco,
@@ -24,7 +27,8 @@ function Editor({ app, atual, sugestao }: PropsTela & ConfiguracaoBase) {
     {sugestao && !atual && <Texto suave>Endereço usado na configuração anterior: {sugestao}</Texto>}
     <View style={estilo.painel}>{campos.map(([chave, rotulo]) => <Campo key={chave} rotulo={rotulo}
       value={String(dados[chave] ?? '')} editable={!envio.ocupado}
-      keyboardType={['cep', 'raioKm'].includes(chave) ? 'number-pad' : 'default'}
+      keyboardType={['cep', 'raioKm'].includes(chave) ? 'number-pad' : 'default'} mascara={mascaras[chave]}
+      autoCapitalize={chave === 'uf' ? 'characters' : 'sentences'}
       onChangeText={valor => {
         definirValidado(null);
         definirDados(anteriores => ({ ...anteriores, [chave]: valor }));

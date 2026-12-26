@@ -3,7 +3,7 @@ import { ScrollView, Text, View } from 'react-native';
 import { Botao, Campo, Erro, Estado, Grupo, Item, Texto, cores, estilo, useAtraso, useDados } from './ui';
 import { mensagemDaFalha } from './erros';
 import { RostoPet } from './marca';
-import { reais, centavos, contar, dataHora, dataISO } from './formatos';
+import { reais, centavos, contar, dataHora, dataISO, mascaraData, telefoneEditavel } from './formatos';
 import type {
   Ajuste, AnimalComTutor, ClienteLista, ClientePerfil, Contexto, Divida, Extrato, HistoricoVisitas, Paginas, PreviaCobranca, PropsTela, Saldos, Servico,
   TipoMovimentacao
@@ -44,7 +44,7 @@ export function Cobranca({ app, clienteId, nome }: PropsTela & Paginas['cobranca
   const previa = recurso.dados;
   return <Estado recurso={recurso}>{previa && <>
     <Text style={estilo.subtitulo}>{nome} · {reais(previa.valorTotal)}</Text>
-    <Texto suave>WhatsApp +{previa.telefone}</Texto>
+    <Texto suave>WhatsApp {telefoneEditavel(previa.telefone)}</Texto>
     <View style={estilo.painel}><Texto>{previa.mensagem}</Texto></View>
     <Texto suave>A cobrança só entra no histórico depois que você confirmar o envio.</Texto>
     <Botao titulo={app.cobrando ? 'Preparando…' : 'Abrir no WhatsApp'} tipo="whatsapp" disabled={app.cobrando || Boolean(app.rascunho)}
@@ -103,8 +103,8 @@ export function Historico({ app, rota }: PropsTela & Paginas['historico']) {
   const recurso = useDados<HistoricoVisitas>(app.requisitar, rota + consulta, app.versao);
   return <>
     <View style={estilo.linha}>
-      <Campo rotulo="De (DD/MM/AAAA)" value={inicio} onChangeText={definirInicio} />
-      <Campo rotulo="Até (DD/MM/AAAA)" value={fim} onChangeText={definirFim} />
+      <Campo rotulo="De (DD/MM/AAAA)" value={inicio} onChangeText={definirInicio} keyboardType="number-pad" mascara={mascaraData} />
+      <Campo rotulo="Até (DD/MM/AAAA)" value={fim} onChangeText={definirFim} keyboardType="number-pad" mascara={mascaraData} />
       <Botao titulo="Filtrar visitas" tipo="leve" onPress={() => {
         try {
           const filtros: string[] = [];
@@ -193,7 +193,7 @@ export function Perfil({ app, id }: PropsTela & Paginas['perfil']) {
   return <Estado recurso={recurso}>{cliente && <>
     <View style={estilo.painel}>
       <Texto>{cliente.endereco}</Texto>
-      <Texto suave>WhatsApp +{cliente.telefone}</Texto>
+      <Texto suave>WhatsApp {telefoneEditavel(cliente.telefone)}</Texto>
       {cliente.observacoes && <Texto suave>{cliente.observacoes}</Texto>}
       <Saldo cliente={cliente} />
       <View style={estilo.linha}>

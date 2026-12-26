@@ -94,7 +94,7 @@ test('formatos tratam centavos, datas e todos os rótulos operacionais', () => {
   expect(formatos.entradaLocal('2026-12-03 08:00')).toBe('03/12/2026 08:00');
   expect(formatos.instante('03/12/2026 08:00')).toBe('2026-12-03T11:00:00.000Z');
   for (const valor of ['2026-02-30 08:00', 'invalido', '2026-12-03 25:00']) expect(() => formatos.instante(valor)).toThrow();
-  for (const valor of ['-1', '1.001', 'abc']) expect(() => formatos.dinheiro(valor)).toThrow();
+  for (const valor of ['-1', '1.0011', '1,001', 'abc']) expect(() => formatos.dinheiro(valor)).toThrow();
   expect(() => formatos.whatsapp('abc', 'Oi')).toThrow();
   expect(new URL(formatos.whatsapp('5541900000000', 'Olá & #1')).searchParams.get('text')).toBe('Olá & #1');
   for (const modalidade of ['PETSHOP', 'PROPRIETARIO']) {

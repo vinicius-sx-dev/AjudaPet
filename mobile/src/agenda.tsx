@@ -6,7 +6,7 @@ import {
 } from 'react-native';
 import { Botao, Campo, Erro, Estado, Texto, cores, estilo, fontes, useDados, useEnvio } from './ui';
 import { Icone, RostoPet } from './marca';
-import { local, instante, contar, dataBR, dataHora, diaSemana, faixaHoraria, reais, situacao, somarDias } from './formatos';
+import { local, instante, contar, dataBR, dataHora, diaSemana, faixaHoraria, mascaraData, reais, situacao, somarDias } from './formatos';
 import { datasDosAlvos, intencao, type Alvo, type Arraste, type Intencao } from './alvosAgenda';
 import type { Atendimento, AtendimentoOperacional, Bloco, Conflito, Modalidade, PropsAba, Status } from './tipos';
 
@@ -49,7 +49,7 @@ export function SeletorDia({ dia, mudarDia }: Omit<PropsAba, 'app'>) {
       <Botao titulo="Dia seguinte" soIcone icone="avancar" tipo="discreto" onPress={() => escolher(somarDias(dia, 1))} />
     </View>
     {aberto && <View style={[estilo.linha, { alignItems: 'flex-end' }]}>
-      <Campo rotulo="Data (DD/MM/AAAA)" value={entrada} onChangeText={setEntrada} onSubmitEditing={() => escolher(entrada)} />
+      <Campo rotulo="Data (DD/MM/AAAA)" value={entrada} onChangeText={setEntrada} keyboardType="number-pad" mascara={mascaraData} onSubmitEditing={() => escolher(entrada)} />
       <Botao titulo="Ir para data" tipo="leve" onPress={() => escolher(entrada)} />
     </View>}
     <Erro mensagem={erro} />

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { Botao, Campo, Erro, Estado, Grupo, Item, Medida, Texto, cores, estilo, fontes, useDados, useEnvio, type Recurso } from './ui';
 import { mensagemDaFalha } from './erros';
-import { contar, dataHora, dataISO, reais, local, somarDias } from './formatos';
+import { contar, dataHora, dataISO, mascaraData, reais, local, somarDias } from './formatos';
 import type { BalancoSemanal, Contexto, Fechamento, Pagina, Paginas, PreviaFechamento, PropsTela, ResumoPeriodo } from './tipos';
 
 const hoje = () => local().slice(0, 10);
@@ -216,8 +216,8 @@ export function Fechamentos({ app, dia }: PropsTela & Paginas['fechamentos']) {
   </>;
   return <>
     {!dia && <>
-      <Campo rotulo="Data inicial (DD/MM/AAAA)" value={inicio} onChangeText={mudarInicio} />
-      <Campo rotulo="Data final (DD/MM/AAAA)" value={fim} onChangeText={mudarFim} />
+      <Campo rotulo="Data inicial (DD/MM/AAAA)" value={inicio} onChangeText={mudarInicio} keyboardType="number-pad" mascara={mascaraData} />
+      <Campo rotulo="Data final (DD/MM/AAAA)" value={fim} onChangeText={mudarFim} keyboardType="number-pad" mascara={mascaraData} />
       <Botao titulo="Filtrar fechamentos" tipo="leve" onPress={() => {
         mudarPagina(1);
         try {

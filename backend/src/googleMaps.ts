@@ -29,7 +29,7 @@ interface ResultadoGeocoding {
   geometry?: { location_type?: string; location?: Ponto };
   address_components?: { types: string[]; short_name?: string }[];
 }
-interface RespostaGeocoding { status?: string; results?: ResultadoGeocoding[] }
+interface RespostaGeocoding { status?: string; error_message?: string; results?: ResultadoGeocoding[] }
 interface RespostaRoutes {
   routes?: { distanceMeters?: number; duration?: string; polyline?: { encodedPolyline?: string };
     legs?: Trecho[]; routeToken?: unknown; optimizedIntermediateWaypointIndex?: number[] }[];
@@ -38,6 +38,12 @@ interface RespostaRoutes {
 const tetos: Record<Servico, number> = { geocoding: 8000, routes: 4000, static: 8000 };
 export const erroMapas = (status: number, codigo: string, message: string): Erro => new Erro(status, codigo, message);
 const indisponivel = () => erroMapas(503, 'MAPAS_INDISPONIVEL', 'O Google Maps está indisponível. Tente novamente em instantes.');
+
+// O usuário vê uma frase curta. O motivo exato, sem a chave, fica no log do servidor.
+function negado(servico: Servico, motivo: string, chave: string): Erro {
+  console.error('google_maps_negado', JSON.stringify({ servico, motivo: motivo.replaceAll(chave, '***').slice(0, 300) }));
+  return erroMapas(503, 'MAPAS_NEGADO', 'O Google recusou a solicitação. Confira faturamento e restrições da API.');
+}
 
 export function criarGoogleMaps({ env = process.env, requisitar = fetch, reservar }: {
   env?: NodeJS.ProcessEnv;
@@ -65,7 +71,11 @@ export function criarGoogleMaps({ env = process.env, requisitar = fetch, reserva
       throw indisponivel();
     }
     if (resposta.status === 429) throw erroMapas(429, 'MAPAS_LIMITE', 'Limite do Google Maps atingido. Tente novamente mais tarde.');
-    if ([401, 403].includes(resposta.status)) throw erroMapas(503, 'MAPAS_NEGADO', 'O Google recusou a solicitação. Confira faturamento e restrições da API.');
+    if (!resposta.ok) {
+      const texto = await resposta.text().catch(() => '');
+      // Chave inválida chega como 400 na Routes API.
+      if ([401, 403].includes(resposta.status) || texto.includes('API_KEY_INVALID')) throw negado(servico, texto.replace(/\s+/g, ' '), chave);
+    }
     if (!resposta.ok) throw indisponivel();
     return resposta;
   }
@@ -80,7 +90,7 @@ export function criarGoogleMaps({ env = process.env, requisitar = fetch, reserva
     if (['OVER_QUERY_LIMIT', 'OVER_DAILY_LIMIT'].includes(dados.status ?? '')) {
       throw erroMapas(429, 'MAPAS_LIMITE', 'Limite do Google Maps atingido. Tente novamente mais tarde.');
     }
-    if (dados.status === 'REQUEST_DENIED') throw erroMapas(503, 'MAPAS_NEGADO', 'O Google recusou a solicitação. Confira faturamento e restrições da API.');
+    if (dados.status === 'REQUEST_DENIED') throw negado('geocoding', dados.error_message ?? '', chave);
     if (dados.status !== 'OK' || !Array.isArray(dados.results)) throw indisponivel();
     const precisos = dados.results.filter(item => !item.partial_match &&
       ['ROOFTOP', 'RANGE_INTERPOLATED'].includes(item.geometry?.location_type ?? '') &&

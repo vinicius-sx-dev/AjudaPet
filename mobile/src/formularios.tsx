@@ -3,19 +3,19 @@ import { Text, View } from 'react-native';
 import { RostoPet } from './marca';
 import { Botao, Campo, Erro, Estado, Grupo, Item, Medida, Texto, estilo, useAtraso, useDados, useEnvio } from './ui';
 import { ErroVisivel } from './erros';
-import { instante, local, dinheiro, dataBR, dataISO, entradaLocal, faixaHoraria, mascaraData, mascaraHora, contar, somarDias, valorEditavel, centavos, decimal, reais } from './formatos';
+import { instante, local, dinheiro, dataBR, dataISO, entradaLocal, faixaHoraria, mascaraData, mascaraDinheiro, mascaraHora, mascaraTelefone, telefoneCompleto, telefoneEditavel, contar, somarDias, valorEditavel, centavos, decimal, reais } from './formatos';
 
 import type {
   AnimalResumo, Bloco, Cliente, ClienteLista, ClientePerfil, Especie, Modalidade, Paginas, PropsCadastro, PropsTela, Servico, Teclado
 } from './tipos';
 
-type DefinicaoCampo = [nome: string, rotulo: string, teclado?: Teclado];
+type DefinicaoCampo = [nome: string, rotulo: string, teclado?: Teclado, mascara?: (valor: string, anterior: string) => string];
 // O cadastro edita tutor ou animal com os mesmos campos de texto.
 type Rascunho = Record<string, unknown> & { especie?: Especie | null };
 type Envio = ReturnType<typeof useEnvio>;
 
 const camposCliente: DefinicaoCampo[] = [
-  ['nome', 'Nome completo'], ['telefone', 'WhatsApp com DDI e DDD', 'phone-pad'],
+  ['nome', 'Nome completo'], ['telefone', 'WhatsApp com DDD', 'phone-pad', mascaraTelefone],
   ['endereco', 'Endereço de retirada'], ['observacoes', 'Observações']
 ];
 const camposAnimal: DefinicaoCampo[] = [['nome', 'Nome'], ['porte', 'Porte'], ['raca', 'Raça'], ['observacoes', 'Observações']];
@@ -28,8 +28,8 @@ const falhaFora = (envio: Envio, ...campos: string[]): string | undefined =>
 
 function Campos({ campos, valores, definir, ocupado, envio }:
   { campos: DefinicaoCampo[]; valores: Rascunho; definir: Dispatch<SetStateAction<Rascunho>>; ocupado: boolean; envio: Envio }) {
-  return campos.map(([nome, rotulo, teclado]) => <Campo key={nome} erro={falhaEm(envio, nome)} rotulo={rotulo} value={textoDe(valores, nome)}
-    editable={!ocupado} onChangeText={valor => definir(atual => ({ ...atual, [nome]: valor }))} keyboardType={teclado} />);
+  return campos.map(([nome, rotulo, teclado, mascara]) => <Campo key={nome} erro={falhaEm(envio, nome)} rotulo={rotulo} value={textoDe(valores, nome)}
+    editable={!ocupado} onChangeText={valor => definir(atual => ({ ...atual, [nome]: valor }))} keyboardType={teclado} mascara={mascara} />);
 }
 
 function recortar(dados: Rascunho, campos: DefinicaoCampo[]) {
@@ -42,7 +42,7 @@ function animalPayload(animal: Rascunho) {
 
 export function Cadastro({ app, tipo, inicial = {}, clienteId, aoSalvar, voltar }: PropsTela & PropsCadastro &
   { aoSalvar: (registro: Cliente & AnimalResumo) => void; voltar?: () => void }) {
-  const [dados, definir] = useState<Rascunho>({ ...inicial });
+  const [dados, definir] = useState<Rascunho>(() => ({ ...inicial, ...(tipo !== 'animal' && { telefone: telefoneEditavel(textoDe({ ...inicial }, 'telefone')) }) }));
   const envio = useEnvio(app.requisitar);
   const animal = tipo === 'animal';
   const campos = animal ? camposAnimal : camposCliente;
@@ -61,7 +61,8 @@ export function Cadastro({ app, tipo, inicial = {}, clienteId, aoSalvar, voltar 
     <Erro mensagem={falhaFora(envio, ...campos.map(([nome]) => nome))} />
     <Botao titulo={envio.ocupado ? 'Salvando…' : 'Salvar cadastro'} disabled={envio.ocupado} onPress={() =>
       envio.executar(async enviar => {
-        const registro = await enviar<Cliente & AnimalResumo>(rota, inicial.id ? 'PATCH' : 'POST', animal ? animalPayload(dados) : recortar(dados, campos), !inicial.id);
+        const registro = await enviar<Cliente & AnimalResumo>(rota, inicial.id ? 'PATCH' : 'POST', animal ? animalPayload(dados)
+          : { ...recortar(dados, campos), telefone: telefoneCompleto(textoDe(dados, 'telefone')) }, !inicial.id);
         app.atualizar();
         aoSalvar(registro);
       })
@@ -228,7 +229,7 @@ export function FormAtendimento({ app, dia, item, bloco, clienteInicial, inicioL
           onPress={() => definirServicos(atuais => atuais.includes(servico.id) ? atuais.filter(id => id !== servico.id) : [...atuais, servico.id])}
           disabled={envio.ocupado} />)}</View>
       </Estado>
-      <Campo erro={falhaEm(envio, 'valorPrevisto')} rotulo="Valor previsto (R$)" value={valor} onChangeText={definirValor} keyboardType="decimal-pad" editable={!envio.ocupado} />
+      <Campo erro={falhaEm(envio, 'valorPrevisto')} rotulo="Valor previsto (R$)" value={valor} onChangeText={definirValor} keyboardType="decimal-pad" mascara={mascaraDinheiro} editable={!envio.ocupado} />
       <Campo rotulo="Observações" value={observacoes} onChangeText={definirObs} editable={!envio.ocupado} />
       <Transporte rotulo="Quem leva o animal ao petshop?" valor={retirada} definir={definirRetirada} ocupado={envio.ocupado} />
       <Transporte rotulo="Quem devolve ou retira o animal?" valor={devolucao} definir={definirDevolucao} ocupado={envio.ocupado} />
@@ -267,8 +268,8 @@ export function FormEntrega({ app, item }: PropsTela & Paginas['entrega']) {
   }
   return <>
     <Text style={estilo.subtitulo}>{item.animal.nome}, de {item.animal.cliente.nome}</Text>
-    <Campo erro={falhaEm(envio, 'valorFinal')} rotulo="Valor final (R$)" value={valor} onChangeText={definirValor} keyboardType="decimal-pad" editable={!envio.ocupado} />
-    <Campo erro={falhaEm(envio, 'pagamentoRecebido')} rotulo="Pagamento recebido (R$)" value={pagamento} onChangeText={definirPagamento} keyboardType="decimal-pad" editable={!envio.ocupado} />
+    <Campo erro={falhaEm(envio, 'valorFinal')} rotulo="Valor final (R$)" value={valor} onChangeText={definirValor} keyboardType="decimal-pad" mascara={mascaraDinheiro} editable={!envio.ocupado} />
+    <Campo erro={falhaEm(envio, 'pagamentoRecebido')} rotulo="Pagamento recebido (R$)" value={pagamento} onChangeText={definirPagamento} keyboardType="decimal-pad" mascara={mascaraDinheiro} editable={!envio.ocupado} />
     <Estado recurso={saldo}>{saldo.dados && <>
       <View style={estilo.painel}>
         <Medida rotulo="Devia antes" valor={reais(saldo.dados.saldo)} />
@@ -291,7 +292,7 @@ export function FormFinanceiro({ app, rota, metodo, titulo, inicial = '', correc
   const [nota, definirNota] = useState('');
   const envio = useEnvio(app.requisitar);
   return <>
-    <Campo erro={falhaEm(envio, 'valor')} rotulo="Valor (R$)" value={valor} onChangeText={definirValor} keyboardType="decimal-pad" editable={!envio.ocupado} />
+    <Campo erro={falhaEm(envio, 'valor')} rotulo="Valor (R$)" value={valor} onChangeText={definirValor} keyboardType="decimal-pad" mascara={mascaraDinheiro} editable={!envio.ocupado} />
     <Campo erro={falhaEm(envio, 'motivo', 'observacoes')} rotulo={correcao ? 'Motivo obrigatório' : 'Observação opcional'} value={nota} onChangeText={definirNota} editable={!envio.ocupado} />
     <Erro mensagem={falhaFora(envio, 'valor', 'motivo', 'observacoes')} />
     <Botao titulo={envio.ocupado ? 'Registrando…' : titulo} disabled={envio.ocupado} onPress={() =>

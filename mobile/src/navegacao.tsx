@@ -1,6 +1,7 @@
 import { useFeedback } from './feedback';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as Location from 'expo-location';
 import {
   type MapViewController, MapView, NavigationProvider, NavigationView, NavigationSessionStatus, RouteStatus, TravelMode, useNavigation
@@ -12,6 +13,8 @@ import type { Coordenadas, Destino, PreviaRota, Ponto, Trajeto } from './tipos';
 
 interface PropsNavegacao {
   destinos: Destino[] | null; aguardando: boolean; chegouBase: boolean; rotaId: number; retomada?: boolean; expandida: boolean;
+  // Com o trajeto na tela, o mapa ocupa todo o espaço livre e a lista de paradas fica a um toque.
+  cheia?: boolean; aoNavegar?: (navegando: boolean) => void; verParadas?: () => void; minimizar?: () => void;
   posicoes?: Record<string, Ponto>; registrarChegada: (id: number | null) => Promise<void>;
   obterTrajeto: (posicao: Coordenadas, destinos: Destino[], signal: AbortSignal) => Promise<Trajeto>;
 }
@@ -148,12 +151,12 @@ function useOrientacao(props: PropsNavegacao) {
       if (!destinos || aguardando || chegouBase) return;
       if (!s.iniciada) {
         if (!(await Location.requestForegroundPermissionsAsync()).granted || !await Location.hasServicesEnabledAsync()) {
-          throw new Error('Autorize e ative a localização para orientar o trajeto.');
+          throw new Error('Autorize e ative a localização para navegar.');
         }
         if (!vigente()) return;
         if (!await controller.showTermsAndConditionsDialog()) throw new Error('Aceite os termos do Google Maps para iniciar.');
         if (!vigente()) return;
-        if (await controller.init() !== NavigationSessionStatus.OK) throw new Error('O GPS integrado não pôde ser inicializado.');
+        if (await controller.init() !== NavigationSessionStatus.OK) throw new Error('A navegação não abriu. Confira a internet e a chave do Google Maps deste aplicativo.');
         s.iniciada = true;
       }
       if (!vigente()) return;
@@ -289,13 +292,23 @@ function useOrientacao(props: PropsNavegacao) {
     definirMapaPronto(false);
     definirMapa(undefined);
     definirOcupado(false);
-    definirErro(falha instanceof Error && falha.message && falha.message.length < 160 ? falha.message : 'O GPS integrado está indisponível.');
+    definirErro(falha instanceof Error && falha.message && falha.message.length < 160 ? falha.message : 'A navegação no aplicativo está indisponível.');
     void s.executar(() => controller.cleanup()).catch(() => {});
   }
 
   useEffect(() => {
     sincronizar();
   }, [chave, props.aguardando, props.chegouBase]);
+
+  const navegando = ativa && !pausada && !props.aguardando && !props.chegouBase;
+  const { aoNavegar } = props;
+  useEffect(() => { aoNavegar?.(navegando); }, [navegando]);
+  // Sem isto a tela apaga no meio do caminho.
+  useEffect(() => {
+    if (!navegando) return;
+    void activateKeepAwakeAsync('rota').catch(() => {});
+    return () => { void deactivateKeepAwake('rota').catch(() => {}); };
+  }, [navegando]);
 
   return { ativa, ocupado, pausada, confirmacaoManual, erro, estimativa, eta, chave, recebeuMapa, pronto,
     iniciar: () => sincronizar(true), pausar, registrarChegadaManual: () => s.chegadaManual?.() };
@@ -304,14 +317,15 @@ function useOrientacao(props: PropsNavegacao) {
 function Orientacao(props: PropsNavegacao) {
   const { ativa, ocupado, pausada, confirmacaoManual, erro, estimativa, eta, chave,
     recebeuMapa, pronto, iniciar, pausar, registrarChegadaManual } = useOrientacao(props);
-  return <>
-    <View style={{ height: ativa ? props.expandida ? 320 : 120 : 0 }}>
+  return <View style={props.cheia && { flex: 1 }}>
+    <View style={props.cheia ? { flex: 1 } : { height: ativa ? props.expandida && !props.aguardando ? 320 : 120 : 0 }}>
       {ativa && <NavigationView style={{ flex: 1 }} onMapViewControllerCreated={recebeuMapa} onMapReady={pronto} />}
     </View>
+    <View style={(ativa || props.expandida) && { paddingHorizontal: 14, paddingVertical: 8, gap: 6 }}>
     {props.chegouBase ? <Texto>GPS · Chegada à base</Texto> :
       props.aguardando ? <Texto>GPS · Aguardando atendimento</Texto> :
-      ocupado ? <Texto>GPS · Sincronizando orientação…</Texto> :
-      pausada ? <Texto>GPS · Orientação pausada</Texto> :
+      ocupado ? <Texto>GPS · Calculando o caminho…</Texto> :
+      pausada ? <Texto>GPS · Navegação pausada</Texto> :
       ativa && props.destinos?.[0] && <Texto>GPS · {props.destinos[0].nome}</Texto>}
     {ativa && !pausada && !ocupado && !props.aguardando && !props.chegouBase && <>
       {estimativa ? <Texto suave>{estimativa}</Texto> : null}
@@ -319,14 +333,17 @@ function Orientacao(props: PropsNavegacao) {
     </>}
     {props.expandida && <View style={estilo.linha}>
       {(!ativa || pausada) && !props.aguardando && !props.chegouBase && <Botao
-        titulo={erro ? 'Tentar orientação novamente' : pausada || props.retomada ? 'Retomar orientação' : 'Iniciar orientação'} disabled={ocupado || !chave}
+        titulo={erro ? 'Tentar navegar novamente' : pausada || props.retomada ? 'Retomar navegação' : 'Iniciar navegação'} disabled={ocupado || !chave}
         onPress={iniciar} />}
       {ativa && !pausada && !props.aguardando && !props.chegouBase &&
-        <Botao titulo="Pausar orientação" tipo="leve" onPress={pausar} />}
+        <Botao titulo="Pausar" tipo="leve" onPress={pausar} />}
+      {props.cheia && <Botao titulo="Ver paradas" tipo="leve" onPress={props.verParadas} />}
+      {props.cheia && <Botao titulo="Minimizar" rotulo="Minimizar mapa" tipo="leve" onPress={props.minimizar} />}
       {confirmacaoManual && <Botao titulo="Registrar chegada nesta parada" tipo="leve" onPress={registrarChegadaManual} />}
       <Erro mensagem={erro} />
     </View>}
-  </>;
+    </View>
+  </View>;
 }
 
 export function Navegacao(props: PropsNavegacao) {

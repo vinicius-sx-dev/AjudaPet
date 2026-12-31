@@ -25,8 +25,10 @@ import { balanco, previaFechamento, fecharDia, fechamentos } from './relatorios.
 import { clientes, perfil, historico } from './cadastros.ts';
 import { id, objeto, texto, obs, dinheiro, telefone, intervalo, novoAtendimento, editarAtendimento as editarAtendimentoSchema } from './validacao.ts';
 
+import { configuracaoPreco, custoMensal, cotarPreco, estimarVidaUtil, pedidoGemini, pedidoPreco, perfilPreco } from './precificacao.ts';
+
 const clienteSchema = objeto({ nome: texto(), telefone, endereco: texto(500), observacoes: obs });
-const animalSchema = objeto({ nome: texto(), porte: texto(60), raca: texto().nullable().optional(), especie: z.enum(['CAO', 'GATO', 'OUTRO']).nullable().optional(), observacoes: obs });
+const animalSchema = objeto({ nome: texto(), porte: texto(60), raca: texto().nullable().optional(), especie: z.enum(['CAO', 'GATO', 'OUTRO']).nullable().optional(), observacoes: obs, perfilPreco: perfilPreco.optional(), precoCombinado: dinheiro.nullable().optional() });
 const servicoSchema = objeto({ nome: texto(), ativo: z.boolean().optional() });
 const ajuste = objeto({ valor: dinheiro, motivo: texto(500) });
 const movimento = objeto({ valor: dinheiro, observacoes: obs });
@@ -357,6 +359,23 @@ export function criarApp({ segredo, log = console, prazoRotasMs = 45000, proxies
     const alerta = await tx.alertaInadimplencia.findUnique({ where: { id } });
     if (!alerta) throw ausente('Notificação não encontrada.');
     return alerta.lidaEm ? alerta : tx.alertaInadimplencia.update({ where: { id }, data: { lidaEm: new Date() } });
+  });
+
+  ler('/gestao/precificacao', async () => {
+    const registro = await db.configuracaoPrecificacao.findUnique({ where: { id: 1 } });
+    if (!registro) return null;
+    const dados = configuracaoPreco.parse(registro.dados);
+    return { dados, custoHora: custoMensal(dados).div(dados.horas).div(100).toFixed(2) };
+  });
+  escrever('patch', '/gestao/precificacao', configuracaoPreco, (tx, _, dados) =>
+    tx.configuracaoPrecificacao.upsert({ where: { id: 1 }, create: { id: 1, dados }, update: { dados } }));
+  app.post('/gestao/precificacao/estimar-vida-util',
+    rateLimit({ windowMs: 60000, limit: 8, standardHeaders: 'draft-8', legacyHeaders: false,
+      handler: (_req, _res, next) => next(new Erro(429, 'LIMITE_GEMINI', 'Aguarde um minuto para consultar novamente.')) }),
+    async (req, res) => enviar(res, await estimarVidaUtil(pedidoGemini.parse(req.body).equipamento)));
+  app.post('/precificacao/cotar', async (req, res) => {
+    const pedido = pedidoPreco.parse(req.body);
+    enviar(res, await snapshot(tx => cotarPreco(tx, pedido)));
   });
 
   ler('/gestao/transportes/:data', req => snapshot(tx => transportesDoDia(tx, dataLocal.parse(req.params.data))));

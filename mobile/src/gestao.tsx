@@ -39,6 +39,8 @@ export function Gestao({ app }: PropsTela) {
       </View>}
     </Estado>
     <Grupo titulo="Dinheiro">
+      <Item icone="gestao" titulo="Precificação" descricao="Custos, equipamentos e preço por hora"
+        onPress={() => app.abrir('precificacao', 'Precificação')} />
       <Item icone="gestao" titulo="Balanço semanal" descricao="Faturado e caixa, dia a dia" onPress={() => app.abrir('balanco', 'Balanço semanal')} />
       <Item icone="fechamento" titulo="Fechamentos diários" descricao="Revisões salvas de cada dia" onPress={() => app.abrir('fechamentos', 'Fechamentos diários')} />
       <Item icone="atraso" titulo="Inadimplência" descricao="Quem está devendo e há quanto tempo" onPress={() => app.abrir('inadimplencia', 'Inadimplência')} />

@@ -239,7 +239,10 @@ export const idsSituacao = z.string().regex(/^[1-9]\d*(,[1-9]\d*)*$/).max(3000)
 export function situacaoRota(tx: Tx, ids: number[]) {
   return tx.atendimento.findMany({
     where: { id: { in: ids } },
-    select: { id: true, statusOperacional: true, valorPrevisto: true, modalidadeRetirada: true, modalidadeDevolucao: true }
+    select: {
+      id: true, animalId: true, dadosPreco: true, statusOperacional: true, valorPrevisto: true,
+      modalidadeRetirada: true, modalidadeDevolucao: true, servicos: { select: { servicoId: true } }
+    }
   });
 }
 

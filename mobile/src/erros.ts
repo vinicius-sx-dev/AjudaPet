@@ -58,6 +58,11 @@ const mensagensV3: Record<string, string> = {
 
 // Mensagens do servidor que já servem ao usuário como estão.
 const mensagensDiretas = new Set([
+  'Configure o tempo dos serviços na Gestão ou informe o tempo total.',
+  'Informe um tempo de atendimento maior que zero.',
+  'O valor calculado ultrapassa o limite do atendimento.',
+  'A precificação é para cachorros.',
+  'Configure a precificação na Gestão para obter a estimativa.',
   'A base mudou. Planeje outra rota.', 'A localização atual precisa estar na área de atendimento confirmada.',
   'A prévia expirou. Calcule a rota novamente.', 'A próxima parada mudou. Atualize a rota.',
   'Atualize o horário fixo antes de continuar.',
@@ -102,7 +107,12 @@ function erroHttp(status: number, rota: string, token?: string | null, resposta?
     MAPAS_MUITOS_PETS: 'Divida os atendimentos em rotas menores, com até 250 pets.'
   };
   const codigo = resposta?.codigo ?? '';
-  if (Object.hasOwn(mensagensMapas, codigo)) {
+  if (codigo === 'GEMINI_INDISPONIVEL') {
+    mensagem = status === 503 ? 'A consulta ao Gemini ainda não está configurada.'
+      : 'Não foi possível obter a estimativa. Tente novamente ou informe a vida útil.';
+  } else if (codigo === 'LIMITE_GEMINI') {
+    mensagem = 'Aguarde um minuto para consultar novamente.';
+  } else if (Object.hasOwn(mensagensMapas, codigo)) {
     mensagem = mensagensMapas[codigo];
   } else if (status === 401) {
     mensagem = token ? 'Sua sessão expirou. Entre novamente para continuar.' : 'Usuário ou senha incorretos. Confira os dados e tente novamente.';

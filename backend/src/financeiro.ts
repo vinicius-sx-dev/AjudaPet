@@ -1,3 +1,4 @@
+import { dadosPreco } from './precificacao.ts';
 import { dataBanco, politicaVencimento, vencimentoDe } from './vencimento.ts';
 import { Prisma, type TipoMovimentacao } from '@prisma/client';
 import { DateTime } from 'luxon';
@@ -180,6 +181,13 @@ export async function previaCobranca(tx: Tx, clienteId: number) {
     const data = DateTime.fromJSDate(atendimento.entregueEm ?? createdAt, { zone: fuso }).toFormat('dd/MM/yyyy');
     const nomes = atendimento.servicos.map(servico => servico.nomeServicoSnapshot).join(', ');
     linhas.push(`${data} – ${atendimento.animal.nome} – ${nomes}: ${reais(saldo)} em aberto`);
+    const preco = dadosPreco.safeParse(atendimento.dadosPreco);
+    if (preco.success && preco.data.lavagens > 0) {
+      linhas.push(`  Lavagens no atendimento: ${preco.data.lavagens}`);
+    }
+    if (preco.success && preco.data.adicional > 0 && !preco.data.manual) {
+      linhas.push(`  Adicional de atendimento informado: ${reais(new Prisma.Decimal(preco.data.adicional).div(100))}`);
+    }
     for (const item of abatimentos) {
       const pagamento = item.movimentacao.tipo === 'PAGAMENTO';
       linhas.push(`  ${pagamento ? 'Pagamento' : 'Compensação'} já abatido: ${reais(item.valor)}`);

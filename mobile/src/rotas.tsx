@@ -450,7 +450,8 @@ export function PainelRota({ app, rota, maximizado, maximizar, finalizar }: Prop
                         maximizar(false);
                         app.abrir('entrega', 'Finalizar atendimento', { item: {
                           id: pet.id, valorPrevisto: status.valorPrevisto,
-                          animal: { nome: pet.nome, clienteId: item.id, cliente: { nome: item.nome } }
+                          dadosPreco: status.dadosPreco, servicos: status.servicos,
+                          animal: { id: status.animalId, nome: pet.nome, clienteId: item.id, cliente: { nome: item.nome } }
                         } });
                       }} />}
                   </View>;

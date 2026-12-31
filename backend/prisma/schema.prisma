@@ -56,6 +56,8 @@ model Animal {
   clienteId    Int
   cliente      Cliente                  @relation(fields: [clienteId], references: [id], onDelete: Restrict)
   nome         String
+  perfilPreco  Json?
+  precoCombinado Decimal? @db.Decimal(12, 2)
   porte        String
   raca         String?
   observacoes  String?                  @db.Text
@@ -95,6 +97,7 @@ model Atendimento {
   bloco               BlocoHorario           @relation(fields: [blocoHorarioId], references: [id], onDelete: Restrict)
   animalId            Int
   animal              Animal                 @relation(fields: [animalId], references: [id], onDelete: Restrict)
+  dadosPreco          Json?
   valorPrevisto       Decimal                @db.Decimal(12, 2)
   valorFinal          Decimal?               @db.Decimal(12, 2)
   modalidadeRetirada  ModalidadeTransporte
@@ -385,4 +388,10 @@ model EnvioInadimplencia {
 
   @@unique([dispositivoId, dataLocal])
   @@index([estado, proxima])
+}
+
+model ConfiguracaoPrecificacao {
+  id Int @id
+  dados Json
+  updatedAt DateTime @updatedAt
 }

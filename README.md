@@ -131,3 +131,15 @@ npx expo export --platform all
 Para colocar a API no ar, siga [docs/HOSPEDAGEM.md](docs/HOSPEDAGEM.md).
 
 Consulte as [regras do MVP](docs/MVP_V3.md), o [contrato REST](docs/API.md) e os [resultados de teste](docs/TESTES.md). A [auditoria da V2.2](docs/AUDITORIA_V2_2.md) registra os defeitos encontrados, as correções e as pendências.
+
+## Precificação
+
+Abra **Gestão → Precificação** para cadastrar horas produtivas mensais, custos fixos e variáveis, salários, pró-labore, equipamentos, produtos por lavagem e tempos por serviço e porte. O custo mensal de cada equipamento é o preço de compra dividido pela vida útil em meses.
+
+O custo do atendimento soma o tempo a custo/hora e os produtos de cada lavagem. A margem é calculada sobre o preço de venda. Depois da margem, são aplicados o adicional, o desconto, o preço mínimo e o arredondamento para cima, nessa ordem. Informe zero no arredondamento para trabalhar em centavos.
+
+No cadastro do cachorro, configure o porte para cálculo, o número habitual de lavagens, o comportamento, o adicional e, se souber, o tempo total. Deixe o tempo em branco para estimar pelo catálogo. Use zero lavagens em serviços que dispensam banho. O preço combinado do cadastro tem prioridade sobre a estimativa. Os valores manuais já registrados continuam valendo.
+
+Ao agendar, os dados habituais são preenchidos automaticamente quando cadastrados. Alterações de custos na Gestão atualizam a previsão da agenda e da entrega para atendimentos em aberto com valor calculado. Confirme o valor ao registrar a entrega. Se o cliente tiver saldo pendente, é possível revisar e abrir a mensagem de cobrança pelo WhatsApp.
+
+Para habilitar a estimativa de vida útil sob demanda, configure `GEMINI_API_KEY` no ambiente do **backend**. O modelo padrão é `gemini-3.1-flash-lite`, com opção de substituição em `GEMINI_MODEL`. O Gemini recebe a identificação do equipamento e retorna uma estimativa revisável. O preço de compra é preenchido pelo dono.

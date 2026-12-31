@@ -2,11 +2,12 @@ import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { Text, View } from 'react-native';
 import { RostoPet } from './marca';
 import { Botao, Campo, Erro, Estado, Grupo, Item, Medida, Texto, estilo, useAtraso, useDados, useEnvio } from './ui';
+import { CamposPreco, DescontoPreco, perfilInicial, useCotacao } from './precificacao';
 import { ErroVisivel } from './erros';
 import { instante, local, dinheiro, dataBR, dataISO, entradaLocal, faixaHoraria, mascaraData, mascaraDinheiro, mascaraHora, mascaraTelefone, telefoneCompleto, telefoneEditavel, contar, somarDias, valorEditavel, centavos, decimal, reais } from './formatos';
 
 import type {
-  AnimalResumo, Bloco, Cliente, ClienteLista, ClientePerfil, Especie, Modalidade, Paginas, PropsCadastro, PropsTela, Servico, Teclado
+  AnimalResumo, DadosPreco, PerfilPreco, Bloco, Cliente, ClienteLista, ClientePerfil, Especie, Modalidade, Paginas, PropsCadastro, PropsTela, Servico, Teclado
 } from './tipos';
 
 type DefinicaoCampo = [nome: string, rotulo: string, teclado?: Teclado, mascara?: (valor: string, anterior: string) => string];
@@ -45,6 +46,10 @@ export function Cadastro({ app, tipo, inicial = {}, clienteId, aoSalvar, voltar 
   const [dados, definir] = useState<Rascunho>(() => ({ ...inicial, ...(tipo !== 'animal' && { telefone: telefoneEditavel(textoDe({ ...inicial }, 'telefone')) }) }));
   const envio = useEnvio(app.requisitar);
   const animal = tipo === 'animal';
+  const [perfilPreco, mudarPerfilPreco] = useState<PerfilPreco | null>(
+    tipo === 'animal' ? (inicial as AnimalResumo).perfilPreco ?? null : null
+  );
+  const [combinado, mudarCombinado] = useState(() => valorEditavel((inicial as AnimalResumo).precoCombinado ?? ''));
   const campos = animal ? camposAnimal : camposCliente;
   const rota = animal
     ? (inicial.id ? '/animais/' + inicial.id : '/clientes/' + clienteId + '/animais')
@@ -58,10 +63,25 @@ export function Cadastro({ app, tipo, inicial = {}, clienteId, aoSalvar, voltar 
           selecionado={(dados.especie ?? null) === valor} disabled={envio.ocupado}
           onPress={() => definir(atual => ({ ...atual, especie: valor }))} />)}
     </View>}
+    {animal && dados.especie !== 'GATO' && dados.especie !== 'OUTRO' && <Grupo titulo="Precificação do cachorro">
+      {perfilPreco ? <CamposPreco dados={perfilPreco} mudar={mudarPerfilPreco} />
+        : <Botao titulo="Configurar dados habituais" tipo="leve"
+          onPress={() => mudarPerfilPreco(perfilInicial({ porte: textoDe(dados, 'porte') }))} />}
+      <Campo rotulo="Preço combinado (R$, opcional)" value={combinado} onChangeText={mudarCombinado}
+        keyboardType="decimal-pad" mascara={mascaraDinheiro} />
+    </Grupo>}
     <Erro mensagem={falhaFora(envio, ...campos.map(([nome]) => nome))} />
     <Botao titulo={envio.ocupado ? 'Salvando…' : 'Salvar cadastro'} disabled={envio.ocupado} onPress={() =>
       envio.executar(async enviar => {
-        const registro = await enviar<Cliente & AnimalResumo>(rota, inicial.id ? 'PATCH' : 'POST', animal ? animalPayload(dados)
+        const registro = await enviar<Cliente & AnimalResumo>(rota, inicial.id ? 'PATCH' : 'POST', animal ? {
+          ...animalPayload(dados),
+          ...(dados.especie !== 'GATO' && dados.especie !== 'OUTRO' && {
+            ...(perfilPreco && { perfilPreco }),
+            ...((combinado.trim() || (inicial as AnimalResumo).precoCombinado != null) && {
+              precoCombinado: combinado.trim() ? dinheiro(combinado) : null
+            })
+          })
+        }
           : { ...recortar(dados, campos), telefone: telefoneCompleto(textoDe(dados, 'telefone')) }, !inicial.id);
         app.atualizar();
         aoSalvar(registro);
@@ -156,6 +176,9 @@ export function FormAtendimento({ app, dia, item, bloco, clienteInicial, inicioL
   const [fim, definirFim] = useState(entradaLocal(inicioLivre ? local(+new Date(instante(inicioLivre)) + 3600000) : dia + ' 09:00'));
   const [servicos, definirServicos] = useState(item?.servicos.map(servico => servico.servicoId) ?? []);
   const [valor, definirValor] = useState(valorEditavel(item?.valorPrevisto ?? ''));
+  const [edicaoPreco, mudarPreco] = useState<DadosPreco | null>(item?.dadosPreco ?? null);
+  const [valorManual, mudarManual] = useState(item ? item.dadosPreco?.manual ?? !item.dadosPreco : false);
+  const [salvarPerfil, mudarSalvarPerfil] = useState(false);
   const [observacoes, definirObs] = useState(item?.observacoes ?? '');
   const [retirada, definirRetirada] = useState<Modalidade>(item?.modalidadeRetirada ?? 'PETSHOP');
   const [devolucao, definirDevolucao] = useState<Modalidade>(item?.modalidadeDevolucao ?? 'PETSHOP');
@@ -167,13 +190,26 @@ export function FormAtendimento({ app, dia, item, bloco, clienteInicial, inicioL
   const catalogo = useDados<Servico[]>(app.requisitar, somenteMover ? null : '/servicos', app.versao);
   const envio = useEnvio(app.requisitar);
 
+  const aceitaPreco = !somenteMover && animal && animal.especie !== 'GATO' && animal.especie !== 'OUTRO';
+  const dadosPreco = aceitaPreco ? edicaoPreco ?? (!item && (animal.perfilPreco || animal.precoCombinado)
+    ? { ...perfilInicial(animal), desconto: 0 } : null) : null;
+  const { cotacao, erro: erroCotacao, carregando } = useCotacao(app, dadosPreco ? animal?.id : undefined, servicos, dadosPreco);
+  const valorEmUso = !valorManual && cotacao ? valorEditavel(cotacao.sugerido) : valor;
+  function escolherAnimal(registro: AnimalResumo | null) {
+    definirAnimal(registro);
+    mudarPreco(null);
+    mudarManual(false);
+    mudarSalvarPerfil(false);
+    definirValor('');
+  }
+
   if (cadastro) {
     const fechar = () => definirCadastro(null);
     return cadastro === 'cliente'
       ? <Cadastro app={app} tipo="cliente" voltar={fechar}
-        aoSalvar={registro => { definirCliente(registro); definirAnimal(null); fechar(); }} />
+        aoSalvar={registro => { definirCliente(registro); escolherAnimal(null); fechar(); }} />
       : <Cadastro app={app} tipo="animal" clienteId={cliente?.id} voltar={fechar}
-        aoSalvar={registro => { definirAnimal(registro); fechar(); }} />;
+        aoSalvar={registro => { escolherAnimal(registro); fechar(); }} />;
   }
 
   const ativos = catalogo.dados?.filter(servico => servico.ativo || item?.servicos.some(antigo => antigo.servicoId === servico.id));
@@ -189,7 +225,7 @@ export function FormAtendimento({ app, dia, item, bloco, clienteInicial, inicioL
       <View style={{ flex: 1 }}><Text style={estilo.subtitulo}>{item.animal.nome}</Text><Texto suave>{item.animal.cliente.nome}</Texto></View>
     </View> : <>
       {cliente
-        ? <View style={[estilo.linha, { justifyContent: 'space-between' }]}><Text style={estilo.subtitulo}>{cliente.nome}</Text><Botao titulo="Trocar cliente" tipo="discreto" onPress={() => { definirCliente(null); definirAnimal(null); }} disabled={envio.ocupado} /></View>
+        ? <View style={[estilo.linha, { justifyContent: 'space-between' }]}><Text style={estilo.subtitulo}>{cliente.nome}</Text><Botao titulo="Trocar cliente" tipo="discreto" onPress={() => { definirCliente(null); escolherAnimal(null); }} disabled={envio.ocupado} /></View>
         : <>
           <Campo rotulo="Buscar cliente ou animal" value={busca} onChangeText={definirBusca} />
           <Estado recurso={clientes} vazio={clientes.dados?.length === 0 && 'Nenhum cliente encontrado.'}>
@@ -204,7 +240,7 @@ export function FormAtendimento({ app, dia, item, bloco, clienteInicial, inicioL
         <Estado recurso={animais} vazio={animais.dados?.length === 0 && 'Nenhum animal cadastrado.'}>
           <View style={estilo.linha}>{animais.dados?.map(registro =>
             <Botao key={registro.id} titulo={registro.nome} tipo="leve"
-              selecionado={animal?.id === registro.id} onPress={() => definirAnimal(registro)} disabled={envio.ocupado} />
+              selecionado={animal?.id === registro.id} onPress={() => escolherAnimal(registro)} disabled={envio.ocupado} />
           )}</View>
         </Estado>
         <Botao titulo="Cadastrar animal" icone="mais" tipo="discreto" onPress={() => definirCadastro('animal')} disabled={envio.ocupado} />
@@ -229,7 +265,25 @@ export function FormAtendimento({ app, dia, item, bloco, clienteInicial, inicioL
           onPress={() => definirServicos(atuais => atuais.includes(servico.id) ? atuais.filter(id => id !== servico.id) : [...atuais, servico.id])}
           disabled={envio.ocupado} />)}</View>
       </Estado>
-      <Campo erro={falhaEm(envio, 'valorPrevisto')} rotulo="Valor previsto (R$)" value={valor} onChangeText={definirValor} keyboardType="decimal-pad" mascara={mascaraDinheiro} editable={!envio.ocupado} />
+      {aceitaPreco && (dadosPreco ? <Grupo titulo="Precificação deste atendimento">
+        <CamposPreco dados={dadosPreco} mudar={perfil => mudarPreco({ ...dadosPreco, ...perfil })} />
+        {!animal.precoCombinado && <DescontoPreco valor={dadosPreco.desconto}
+          mudar={desconto => mudarPreco({ ...dadosPreco, desconto })} />}
+        {carregando && <Texto suave>Atualizando a estimativa…</Texto>}
+        <Erro mensagem={erroCotacao} />
+        {cotacao && <>
+          <Texto>{cotacao.combinado ? 'Preço combinado' : 'Preço sugerido'}: {reais(cotacao.sugerido)}
+            {cotacao.minutos !== null && ` · ${cotacao.minutos} min`}</Texto>
+          {valorManual && <Botao titulo="Usar este valor" tipo="leve" onPress={() => mudarManual(false)} />}
+        </>}
+        <Botao titulo={salvarPerfil ? 'Salvar como padrão ✓' : 'Salvar como padrão do cão'} tipo="leve"
+          selecionado={salvarPerfil} onPress={() => mudarSalvarPerfil(atual => !atual)} />
+      </Grupo> : <Botao titulo="Calcular preço do atendimento" tipo="leve" onPress={() => {
+        mudarPreco({ ...perfilInicial(animal), desconto: 0 });
+        mudarManual(false);
+      }} />)}
+      <Campo erro={falhaEm(envio, 'valorPrevisto')} rotulo="Valor previsto (R$)" value={valorEmUso} onChangeText={texto => { definirValor(texto); mudarManual(true); }}
+        keyboardType="decimal-pad" mascara={mascaraDinheiro} editable={!envio.ocupado} />
       <Campo rotulo="Observações" value={observacoes} onChangeText={definirObs} editable={!envio.ocupado} />
       <Transporte rotulo="Quem leva o animal ao petshop?" valor={retirada} definir={definirRetirada} ocupado={envio.ocupado} />
       <Transporte rotulo="Quem devolve ou retira o animal?" valor={devolucao} definir={definirDevolucao} ocupado={envio.ocupado} />
@@ -241,8 +295,10 @@ export function FormAtendimento({ app, dia, item, bloco, clienteInicial, inicioL
       onPress={() => envio.executar(async enviar => {
         if (!animal) throw new ErroVisivel('Selecione um animal.');
         const destino = blocoId ? { blocoHorarioId: blocoId } : { intervalo: { inicio: instante(inicio, 'inicio'), fim: instante(fim, 'fim') } };
+        if (dadosPreco && !valorManual && !cotacao) throw new ErroVisivel('Aguarde o cálculo ou informe o valor manualmente.');
         const dados = somenteMover ? destino : {
-          ...destino, servicoIds: servicos, valorPrevisto: dinheiro(valor, 'valorPrevisto'),
+          ...destino, servicoIds: servicos, valorPrevisto: dinheiro(valorEmUso, 'valorPrevisto'),
+          ...(dadosPreco && { dadosPreco: { ...dadosPreco, manual: valorManual }, salvarPerfilPreco: salvarPerfil }),
           modalidadeRetirada: retirada, modalidadeDevolucao: devolucao, observacoes,
           ...(!item && { animalId: animal.id, clienteId: cliente?.id, statusInicial: recebido ? 'RECEBIDO' : 'AGUARDANDO' })
         };
@@ -259,16 +315,27 @@ export function FormEntrega({ app, item }: PropsTela & Paginas['entrega']) {
   const [valor, definirValor] = useState(valorEditavel(item.valorPrevisto));
   const [pagamento, definirPagamento] = useState('0,00');
   const envio = useEnvio(app.requisitar);
+  const [manual, mudarManual] = useState(false);
+  const dadosPreco = item.dadosPreco && !item.dadosPreco.manual ? item.dadosPreco : null;
+  const { cotacao, erro, carregando } = useCotacao(app, item.animal.id, item.servicos?.map(servico => servico.servicoId) ?? [], dadosPreco);
+  const valorEmUso = !manual && cotacao ? valorEditavel(cotacao.sugerido) : valor;
   const devedor = saldo.dados && centavos(saldo.dados.saldo);
   let saldoPrevisto: string | undefined;
   try {
-    if (devedor !== undefined) saldoPrevisto = decimal(devedor + centavos(dinheiro(valor, 'valor')) - centavos(dinheiro(pagamento)));
+    if (devedor !== undefined) saldoPrevisto = decimal(devedor + centavos(dinheiro(valorEmUso, 'valor')) - centavos(dinheiro(pagamento)));
   } catch {
     // Valor ainda incompleto. A validação acontece ao confirmar.
   }
   return <>
     <Text style={estilo.subtitulo}>{item.animal.nome}, de {item.animal.cliente.nome}</Text>
-    <Campo erro={falhaEm(envio, 'valorFinal')} rotulo="Valor final (R$)" value={valor} onChangeText={definirValor} keyboardType="decimal-pad" mascara={mascaraDinheiro} editable={!envio.ocupado} />
+    {carregando && <Texto suave>Atualizando a estimativa…</Texto>}
+    {erro && <>
+      <Erro mensagem={erro} />
+      {!manual && <Botao titulo="Manter valor previsto" tipo="leve" onPress={() => mudarManual(true)} />}
+    </>}
+    {cotacao && cotacao.sugerido !== item.valorPrevisto &&
+      <Texto suave>Valor atualizado pelos custos atuais. Previsto anteriormente: {reais(item.valorPrevisto)}.</Texto>}
+    <Campo erro={falhaEm(envio, 'valorFinal')} rotulo="Valor final (R$)" value={valorEmUso} onChangeText={texto => { definirValor(texto); mudarManual(true); }} keyboardType="decimal-pad" mascara={mascaraDinheiro} editable={!envio.ocupado} />
     <Campo erro={falhaEm(envio, 'pagamentoRecebido')} rotulo="Pagamento recebido (R$)" value={pagamento} onChangeText={definirPagamento} keyboardType="decimal-pad" mascara={mascaraDinheiro} editable={!envio.ocupado} />
     <Estado recurso={saldo}>{saldo.dados && <>
       <View style={estilo.painel}>
@@ -278,9 +345,9 @@ export function FormEntrega({ app, item }: PropsTela & Paginas['entrega']) {
       {centavos(saldo.dados.saldo) > 0n && <Texto suave>O pagamento abate as dívidas mais antigas, depois esta visita.</Texto>}
     </>}</Estado>
     <Erro mensagem={falhaFora(envio, 'valorFinal', 'pagamentoRecebido')} />
-    <Botao titulo={envio.ocupado ? 'Confirmando…' : 'Confirmar entrega e registrar valores'} disabled={envio.ocupado || !saldo.dados}
+    <Botao titulo={envio.ocupado ? 'Confirmando…' : 'Confirmar entrega e registrar valores'} disabled={envio.ocupado || !saldo.dados || (!manual && (carregando || Boolean(erro)))}
       onPress={() => envio.executar(async enviar => {
-        await enviar('/atendimentos/' + item.id + '/finalizar', 'POST', { valorFinal: dinheiro(valor, 'valorFinal'), pagamentoRecebido: dinheiro(pagamento, 'pagamentoRecebido') }, true);
+        await enviar('/atendimentos/' + item.id + '/finalizar', 'POST', { valorFinal: dinheiro(valorEmUso, 'valorFinal'), pagamentoRecebido: dinheiro(pagamento, 'pagamentoRecebido') }, true);
         app.concluir();
       })}
     />

@@ -1,4 +1,5 @@
-import type { Prisma, StatusOperacional } from '@prisma/client';
+import { Prisma, type StatusOperacional } from '@prisma/client';
+import { calcularPreco, configuracaoPreco, cotarPreco, dadosPreco as schemaPreco, perfilPreco } from './precificacao.ts';
 import { db, ausente, conflito, Erro, type Tx } from './db.ts';
 import { diaLocal, hoje, type EdicaoAtendimento, type Intervalo, type NovoAtendimento } from './validacao.ts';
 
@@ -129,16 +130,25 @@ async function verificarAnimal(tx: Tx, blocoHorarioId: number, animalId: number,
 }
 
 export async function criarAtendimento(tx: Tx, dados: CriacaoAtendimento) {
-  const { clienteId, animalId, intervalo, blocoHorarioId, servicoIds, statusInicial, ...campos } = dados;
+  const { clienteId, animalId, intervalo, blocoHorarioId, servicoIds, statusInicial, salvarPerfilPreco, dadosPreco, ...campos } = dados;
   const animal = await tx.animal.findUnique({ where: { id: animalId } });
   if (!animal) throw ausente('Animal não encontrado.');
   if (clienteId && clienteId !== animal.clienteId) throw conflito('O animal pertence a outro cliente.');
   const bloco = await blocoDestino(tx, { intervalo, blocoHorarioId });
   await verificarAnimal(tx, bloco.id, animalId);
   const servicos = await snapshots(tx, servicoIds);
+  let precoDoDia = dadosPreco;
+  if (dadosPreco && !dadosPreco.manual) {
+    const cotacao = await cotarPreco(tx, { animalId, servicoIds, dados: dadosPreco });
+    campos.valorPrevisto = cotacao.sugerido;
+    if (cotacao.combinado) precoDoDia = { ...dadosPreco, adicional: 0, desconto: 0, manual: true };
+  }
+  if (dadosPreco && salvarPerfilPreco) {
+    await tx.animal.update({ where: { id: animalId }, data: { perfilPreco: perfilPreco.strip().parse(dadosPreco) } });
+  }
   return tx.atendimento.create({
     data: {
-      ...campos, animalId, blocoHorarioId: bloco.id, statusOperacional: statusInicial,
+      ...campos, dadosPreco: precoDoDia, animalId, blocoHorarioId: bloco.id, statusOperacional: statusInicial,
       recebidoEm: statusInicial === 'RECEBIDO' ? new Date() : null,
       servicos: { create: servicos }
     },
@@ -153,7 +163,7 @@ export async function buscarAtendimento(tx: Tx, id: number) {
 }
 
 export async function editarAtendimento(tx: Tx, id: number, dados: EdicaoAtendimento) {
-  const { intervalo, blocoHorarioId, servicoIds, revisaoEsperada, ...editaveis } = dados;
+  const { intervalo, blocoHorarioId, servicoIds, revisaoEsperada, salvarPerfilPreco, dadosPreco, ...editaveis } = dados;
   const campos: Prisma.AtendimentoUncheckedUpdateInput = editaveis;
   const atual = await buscarAtendimento(tx, id);
   if (revisaoEsperada && +atual.updatedAt !== +revisaoEsperada) {
@@ -169,6 +179,18 @@ export async function editarAtendimento(tx: Tx, id: number, dados: EdicaoAtendim
     const novos = await snapshots(tx, servicoIds, atual.servicos);
     await tx.atendimentoServico.deleteMany({ where: { atendimentoId: id } });
     campos.servicos = { create: novos };
+  }
+  if (dadosPreco) {
+    campos.dadosPreco = dadosPreco;
+    if (!dadosPreco.manual) {
+      const pedido = { animalId: atual.animalId, servicoIds: servicoIds ?? atual.servicos.map(item => item.servicoId), dados: dadosPreco };
+      const cotacao = await cotarPreco(tx, pedido);
+      campos.valorPrevisto = cotacao.sugerido;
+      if (cotacao.combinado) campos.dadosPreco = { ...dadosPreco, adicional: 0, desconto: 0, manual: true };
+    }
+    if (salvarPerfilPreco) {
+      await tx.animal.update({ where: { id: atual.animalId }, data: { perfilPreco: perfilPreco.strip().parse(dadosPreco) } });
+    }
   }
   return tx.atendimento.update({ where: { id }, data: campos, include: atendimentoDetalhes });
 }
@@ -194,16 +216,44 @@ const detalhesAgenda = {
   ocorrencia: { select: { recorrenciaId: true, dataOriginal: true, excecao: true } }
 } satisfies Prisma.AtendimentoInclude;
 
-export function agenda(data: unknown) {
+type VisitaComPreco = Prisma.AtendimentoGetPayload<{ include: typeof atendimentoDetalhes }>;
+
+async function atualizarPrevisoes<T extends VisitaComPreco>(visitas: T[]): Promise<T[]> {
+  if (!visitas.some(visita => visita.dadosPreco && visita.statusOperacional !== 'ENTREGUE')) return visitas;
+  const registro = await db.configuracaoPrecificacao.findUnique({ where: { id: 1 } });
+  const config = configuracaoPreco.safeParse(registro?.dados);
+  return visitas.map(visita => {
+    if (visita.statusOperacional === 'ENTREGUE') return visita;
+    const dados = schemaPreco.safeParse(visita.dadosPreco);
+    if (!dados.success || dados.data.manual) return visita;
+    const combinado = visita.animal.precoCombinado;
+    if (combinado) return { ...visita, valorPrevisto: combinado };
+    if (!config.success) return visita;
+    try {
+      const servicoIds = visita.servicos.map(item => item.servicoId);
+      const cotacao = calcularPreco(config.data, { animalId: visita.animalId, servicoIds, dados: dados.data });
+      return { ...visita, valorPrevisto: new Prisma.Decimal(cotacao.sugerido) };
+    } catch (erro) {
+      // Um serviço sem regra continua visível e pode ser corrigido no formulário.
+      if (erro instanceof Erro && erro.codigo === 'ENTRADA_INVALIDA') return visita;
+      throw erro;
+    }
+  });
+}
+
+export async function agenda(data: unknown) {
   const dia = diaLocal(data);
-  return db.blocoHorario.findMany({
+  const blocos = await db.blocoHorario.findMany({
     where: sobreposicao(dia.toJSDate(), dia.plus({ days: 1 }).startOf('day').toJSDate()),
     include: { atendimentos: { include: detalhesAgenda, orderBy: { id: 'asc' } } },
     orderBy: { inicio: 'asc' }
   });
+  const visitas = await atualizarPrevisoes(blocos.flatMap(bloco => bloco.atendimentos));
+  const porId = new Map(visitas.map(visita => [visita.id, visita]));
+  return blocos.map(bloco => ({ ...bloco, atendimentos: bloco.atendimentos.map(visita => porId.get(visita.id) ?? visita) }));
 }
 
-export function operacional(data: unknown) {
+export async function operacional(data: unknown) {
   const dia = diaLocal(data);
   const filtro: Prisma.AtendimentoWhereInput[] = [
     { bloco: sobreposicao(dia.toJSDate(), dia.plus({ days: 1 }).startOf('day').toJSDate()) }
@@ -212,9 +262,10 @@ export function operacional(data: unknown) {
     // Inclui recebidos de dias anteriores e os que chegaram antes do dia agendado.
     filtro.push({ statusOperacional: 'RECEBIDO' });
   }
-  return db.atendimento.findMany({
+  const visitas = await db.atendimento.findMany({
     where: { OR: filtro },
     include: { ...detalhesAgenda, bloco: true },
     orderBy: [{ bloco: { inicio: 'asc' } }, { id: 'asc' }]
   });
+  return atualizarPrevisoes(visitas);
 }

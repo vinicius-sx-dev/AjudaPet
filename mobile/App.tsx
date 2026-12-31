@@ -13,6 +13,7 @@ import { Gabarito_600SemiBold } from '@expo-google-fonts/gabarito/600SemiBold';
 import { Gabarito_700Bold } from '@expo-google-fonts/gabarito/700Bold';
 import { fontes } from './src/theme';
 import { Agenda, Operacional } from './src/agenda';
+import { Precificacao } from './src/precificacao';
 import { Balanco, FecharDia, Fechamentos, Gestao } from './src/gestao';
 import { PainelRota, PlanejarRota, TransportesDia } from './src/rotas';
 import { Ranking, Score } from './src/ranking';
@@ -41,7 +42,7 @@ const ordemAbas = abas.map(item => item.nome);
 const paginas: Partial<Record<TipoPagina, ComponentType<any>>> = {
   ajudaTopico: TopicoAjuda, ajudaAba: AjudaAba, cobranca: Cobranca, petshop: Petshop, inadimplencia: Inadimplencia, notificacoes: Notificacoes, relatoriosInadimplencia: RelatoriosInadimplencia,
   planejarRota: PlanejarRota, transportesDia: TransportesDia,
-  balanco: Balanco, fechar: FecharDia, fechamentos: Fechamentos, ranking: Ranking, score: Score,
+  precificacao: Precificacao, balanco: Balanco, fechar: FecharDia, fechamentos: Fechamentos, ranking: Ranking, score: Score,
   recorrencias: Recorrencias, serie: Serie, formRecorrencia: FormRecorrencia, operacionalDia: Operacional,
   animal: Animal, atendimento: FormAtendimento, bloco: FormBloco, entrega: FormEntrega,
   financeiro: FormFinanceiro, historico: Historico, perfil: Perfil, servico: FormServico, servicos: Servicos

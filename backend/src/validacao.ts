@@ -1,5 +1,6 @@
 import { DateTime } from 'luxon';
 import { z } from 'zod';
+import { dadosPreco } from './precificacao.ts';
 import { invalido } from './db.ts';
 
 export const fuso = 'America/Sao_Paulo';
@@ -29,6 +30,8 @@ const camposAtendimento = {
   ...destino,
   servicoIds: z.array(id).min(1).refine(ids => new Set(ids).size === ids.length),
   valorPrevisto: dinheiro,
+  dadosPreco: dadosPreco.optional(),
+  salvarPerfilPreco: z.boolean().optional(),
   modalidadeRetirada: z.enum(['PETSHOP', 'PROPRIETARIO']),
   modalidadeDevolucao: z.enum(['PETSHOP', 'PROPRIETARIO']),
   observacoes: obs

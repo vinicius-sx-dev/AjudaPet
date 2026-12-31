@@ -23,7 +23,12 @@ export type Enviar = <T = unknown>(rota: string, metodo: NonNullable<Opcoes['met
 export interface Cliente { id: number; nome: string; telefone: string; endereco: string; observacoes?: string | null }
 export interface Saldos { saldo: Valor; saldoNaoCobrado: Valor }
 export interface ClienteLista extends Cliente, Saldos { _count: { animais: number } }
+export interface PerfilPreco {
+  porte: 'P' | 'M' | 'G'; lavagens: number; minutos: number | null; comportamento: string; adicional: number;
+}
+export interface DadosPreco extends PerfilPreco { desconto: number; manual?: boolean }
 export interface AnimalResumo {
+  perfilPreco?: PerfilPreco | null; precoCombinado?: Valor | null;
   id: number; clienteId: number; nome: string; porte: string; raca?: string | null; especie?: Especie | null; observacoes?: string | null;
 }
 export interface AnimalComTutor extends AnimalResumo { cliente: Cliente }
@@ -35,6 +40,7 @@ export interface BlocoResumo extends Intervalo { id: number }
 
 export interface Atendimento {
   id: number; animalId: number; blocoHorarioId: number; statusOperacional: Status;
+  dadosPreco?: DadosPreco | null;
   valorPrevisto: Valor; valorFinal?: Valor | null; modalidadeRetirada: Modalidade; modalidadeDevolucao: Modalidade;
   observacoes?: string | null; recebidoEm?: Instante | null; entregueEm?: Instante | null; updatedAt: Instante;
   animal: AnimalComTutor; servicos: ServicoFeito[];
@@ -111,6 +117,7 @@ export interface RotaEmUso extends PlanoRota, Partial<Pick<PreviaRota,
 }
 export interface SituacaoPet {
   id: number; statusOperacional: Status; valorPrevisto: Valor; modalidadeRetirada: Modalidade; modalidadeDevolucao: Modalidade;
+  animalId?: number; dadosPreco?: DadosPreco | null; servicos?: Pick<ServicoFeito, 'servicoId'>[];
 }
 export interface Destino extends Partial<Omit<Parada, 'id' | 'ponto'>> { id: number | null; nome: string; ponto: Ponto; ordem?: number }
 type GrupoTransporte = { id: number; nome: string; pets: { id: number; nome: string; horario?: Instante | null }[] };
@@ -176,11 +183,15 @@ export interface PreviaSerie {
 }
 
 // Atendimento mínimo que a tela de entrega precisa, vindo da agenda ou do painel de rota.
-export interface ItemEntrega { id: number; valorPrevisto: Valor; animal: { nome: string; clienteId: number; cliente: { nome: string } } }
+export interface ItemEntrega {
+  id: number; valorPrevisto: Valor; dadosPreco?: DadosPreco | null;
+  servicos?: Pick<ServicoFeito, 'servicoId'>[];
+  animal: { id?: number; nome: string; clienteId: number; cliente: { nome: string } };
+}
 
 // Telas empilháveis e os dados que cada uma exige.
 export interface Paginas {
-  petshop: {}; notificacoes: {}; relatoriosInadimplencia: {}; balanco: {}; ranking: {}; recorrencias: {}; servicos: {}; config: {};
+  precificacao: {}; petshop: {}; notificacoes: {}; relatoriosInadimplencia: {}; balanco: {}; ranking: {}; recorrencias: {}; servicos: {}; config: {};
   inadimplencia: { id?: number; data?: string };
   planejarRota: { tipo: TipoRota };
   transportesDia: { dia: string };

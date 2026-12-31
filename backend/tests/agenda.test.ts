@@ -120,13 +120,16 @@ test('receber grava timestamp e remover aguardando exclui', async () => {
   assert.equal(tx.atendimento.delete.mock.callCount(), 1);
 });
 test('consulta de agenda e operacional inclui limites locais e pendências somente em hoje', async t => {
-  const blocos = substituir(t, db.blocoHorario, 'findMany', async args => args);
-  const atendimentos = substituir(t, db.atendimento, 'findMany', async args => args);
-  const resultado = await agenda.agenda('2026-12-03');
-  assert.equal(resultado.where.fim.gt.toISOString(), '2026-12-03T03:00:00.000Z');
-  assert.equal(resultado.where.inicio.lt.toISOString(), '2026-12-04T03:00:00.000Z');
-  assert.equal((await agenda.operacional('2020-01-01')).where.OR.length, 1);
-  assert.equal((await agenda.operacional(hoje())).where.OR.length, 2);
+  const blocos = substituir(t, db.blocoHorario, 'findMany', async () => []);
+  const atendimentos = substituir(t, db.atendimento, 'findMany', async () => []);
+  await agenda.agenda('2026-12-03');
+  const consulta = blocos.mock.calls[0].arguments[0];
+  assert.equal(consulta.where.fim.gt.toISOString(), '2026-12-03T03:00:00.000Z');
+  assert.equal(consulta.where.inicio.lt.toISOString(), '2026-12-04T03:00:00.000Z');
+  await agenda.operacional('2020-01-01');
+  await agenda.operacional(hoje());
+  assert.equal(atendimentos.mock.calls[0].arguments[0].where.OR.length, 1);
+  assert.equal(atendimentos.mock.calls[1].arguments[0].where.OR.length, 2);
   assert.equal(blocos.mock.callCount(), 1);
   assert.equal(atendimentos.mock.callCount(), 2);
 });
